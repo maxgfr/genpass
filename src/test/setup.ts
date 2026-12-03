@@ -1,4 +1,26 @@
-import { afterEach, beforeEach } from 'vitest'
+import { afterEach, beforeEach, vi } from 'vitest'
+import { argon2Requests, TEST_COSTS } from './helpers'
+
+// Argon2id at the format's real costs (64 MiB, 3 passes) takes ~300 ms per
+// derivation; the UI suites derive dozens of keys. Every test still runs the
+// real pqbox Argon2id, at test costs, and records the costs the app asked
+// for: vaultCrypto.test.ts asserts those are the version-2 constants, and
+// runs one derivation at full cost.
+vi.mock('pqbox', async (importOriginal) => {
+  const pqbox = await importOriginal<typeof import('pqbox')>()
+  return {
+    ...pqbox,
+    passwordDeriveKey: (...[password, salt, options]: Parameters<typeof pqbox.passwordDeriveKey>) => {
+      argon2Requests.push({ ...options })
+      return pqbox.passwordDeriveKey(password, salt, { ...options, ...TEST_COSTS })
+    },
+  }
+})
+
+// Compile pqbox's WebAssembly once per file, before any test's clock starts:
+// the app imports it lazily, and the first import must not eat a UI test's
+// findBy timeout.
+await import('pqbox')
 
 // Runs for every test file. DOM-specific setup only applies in jsdom files
 // (which declare `// @vitest-environment jsdom`); lib tests run in node.
@@ -11,12 +33,6 @@ if (typeof document !== 'undefined') {
   beforeEach(() => {
     globalThis.indexedDB = new IDBFactory()
   })
-
-  // jsdom ships getRandomValues but not SubtleCrypto — use Node's real webcrypto.
-  if (!globalThis.crypto?.subtle) {
-    const { webcrypto } = await import('node:crypto')
-    Object.defineProperty(globalThis, 'crypto', { value: webcrypto, configurable: true })
-  }
 
   // jsdom implements <dialog> but not showModal/close.
   if (typeof HTMLDialogElement !== 'undefined' && !HTMLDialogElement.prototype.showModal) {

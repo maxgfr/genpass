@@ -5,7 +5,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { SettingsProvider } from '../../state/SettingsProvider'
 import { ToastProvider } from '../../state/useToasts'
 import { VaultProvider } from '../../state/VaultProvider'
-import { TEST_ITERATIONS } from '../../test/helpers'
 import { VaultView } from './VaultView'
 
 const writeText = vi.fn<(t: string) => Promise<void>>()
@@ -24,7 +23,7 @@ function setupUser() {
 function renderVault() {
   return render(
     <SettingsProvider>
-      <VaultProvider iterations={TEST_ITERATIONS}>
+      <VaultProvider>
         <ToastProvider>
           <VaultView />
         </ToastProvider>

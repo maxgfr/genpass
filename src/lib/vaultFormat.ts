@@ -16,12 +16,14 @@ export interface VaultPayload {
   entries: VaultEntry[]
 }
 
+/** Format version 2: a 16-byte Argon2id salt and the pqbox AEAD output. The
+ *  Argon2id costs are fixed by the format version (see vaultCrypto.ts), not
+ *  stored per file, so a file cannot ask for weaker or larger costs. */
 export interface EncryptedVaultFile {
-  version: 1
-  kdf: 'PBKDF2-SHA256'
-  iterations: number
+  version: 2
+  /** 16-byte salt, base64. */
   salt: string
-  iv: string
+  /** pqbox AEAD output (header, XChaCha20-Poly1305 nonce, ciphertext and tag), base64. */
   ciphertext: string
 }
 
@@ -64,22 +66,18 @@ export function parseVaultFile(json: string): EncryptedVaultFile {
     throw new VaultFormatError('Vault file must be a JSON object.')
   }
   const obj = raw as Record<string, unknown>
-  if (obj.version !== 1) throw new VaultFormatError(`Unsupported vault version: ${String(obj.version)}`)
-  if (obj.kdf !== 'PBKDF2-SHA256') throw new VaultFormatError(`Unsupported KDF: ${String(obj.kdf)}`)
-  if (typeof obj.iterations !== 'number' || !Number.isInteger(obj.iterations) || obj.iterations < 1) {
-    throw new VaultFormatError('Invalid iterations.')
-  }
-  for (const field of ['salt', 'iv', 'ciphertext'] as const) {
+  if (obj.version !== 2) throw new VaultFormatError(`Unsupported vault version: ${String(obj.version)}`)
+  for (const field of ['salt', 'ciphertext'] as const) {
     if (typeof obj[field] !== 'string' || obj[field].length === 0) {
       throw new VaultFormatError(`Missing or invalid field: ${field}`)
     }
   }
-  return {
-    version: 1,
-    kdf: 'PBKDF2-SHA256',
-    iterations: obj.iterations,
-    salt: obj.salt as string,
-    iv: obj.iv as string,
-    ciphertext: obj.ciphertext as string,
+  let salt: Uint8Array
+  try {
+    salt = fromBase64(obj.salt as string)
+  } catch {
+    salt = new Uint8Array()
   }
+  if (salt.length !== 16) throw new VaultFormatError('Invalid salt.')
+  return { version: 2, salt: obj.salt as string, ciphertext: obj.ciphertext as string }
 }

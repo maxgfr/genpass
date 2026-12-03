@@ -12,11 +12,8 @@ import {
 import { VaultFormatError, toBase64, type EncryptedVaultFile } from './vaultFormat'
 
 const file: EncryptedVaultFile = {
-  version: 1,
-  kdf: 'PBKDF2-SHA256',
-  iterations: 1000,
+  version: 2,
   salt: toBase64(new Uint8Array(16)),
-  iv: toBase64(new Uint8Array(12)),
   ciphertext: toBase64(new Uint8Array([1, 2, 3])),
 }
 

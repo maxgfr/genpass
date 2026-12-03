@@ -23,13 +23,15 @@ that works fully offline once loaded (installable as a PWA).
 - **Exact strength meter** — because sampling is uniform, the displayed entropy
   (`length × log2(pool size)`) is the real number, with a crack-time estimate at a stated
   10¹⁰ guesses/s offline-attack rate.
-- **Encrypted vault** — AES-256-GCM, key derived from your master password with PBKDF2-SHA256
-  (1,000,000 iterations, random per-vault salt). Auto-locks after inactivity. Encrypted
+- **Encrypted vault** — XChaCha20-Poly1305, key derived from your master password with Argon2id
+  (64 MiB, 3 passes, random per-vault salt), both via [pqbox](https://github.com/maxgfr/pqbox).
+  Auto-locks after inactivity. Encrypted
   export/import for backups and moving browsers. Master password can be changed (full re-encrypt
   under a fresh salt).
-- **Share a secret** — the encrypted secret travels inside the link's `#fragment` (never sent to
-  any server). Optionally protected by a passphrase communicated over a separate channel, with a
-  configurable expiry carried inside the encrypted payload.
+- **Share a secret** — the secret, sealed with XChaCha20-Poly1305 via pqbox, travels inside the
+  link's `#fragment` (never sent to any server). The key is either a random 256-bit key in the
+  link itself or derived with Argon2id from a passphrase communicated over a separate channel, with
+  a configurable expiry carried inside the encrypted payload.
 - **QR codes** — for any text, for generated passwords, and for share links; SVG and PNG export.
 - **Watermark** — stamp text across a PDF or an image (PNG, JPEG, WebP, HEIC) without uploading
   it anywhere. Text, size, opacity, angle, colour, tiled or centred, with a live preview of the
@@ -42,13 +44,22 @@ that works fully offline once loaded (installable as a PWA).
 
 ## Security model
 
+- **Cryptography:** all of it goes through [pqbox](https://github.com/maxgfr/pqbox), a Rust
+  library compiled to WebAssembly (its primitives come from the RustCrypto crates; neither pqbox
+  nor those crates have been independently audited). genpass implements no primitive itself.
 - **What is protected:** the vault at rest. It is stored in IndexedDB (`genpass-vault`) only as
-  `{version, kdf, iterations, salt, iv, ciphertext}`; without the master password it is
-  computationally unreadable. Every save re-encrypts with a fresh random IV. Integrity is
-  guaranteed by GCM: tampered data fails to decrypt.
-- **Randomness:** all generation uses `crypto.getRandomValues` with rejection sampling (no modulo
-  bias); one character of each selected class is guaranteed via a secure shuffle (no positional
-  bias).
+  `{version, salt, ciphertext}`: a 256-bit key derived from the master password with Argon2id
+  (64 MiB, 3 passes, 1 lane, 16-byte random salt) and XChaCha20-Poly1305. The Argon2id costs are
+  fixed by the format version, not stored in the file, so a file cannot lower or inflate them.
+  Without the master password the only way in is guessing it, and Argon2id makes every guess cost
+  64 MiB of memory and three passes over it — a strong master password is still what keeps the
+  vault safe. Every save re-encrypts with a fresh random 192-bit nonce. Each ciphertext carries a
+  purpose label as associated data (`genpass/v2/vault`, `genpass/v2/share-key`,
+  `genpass/v2/share-passphrase`), and any tampering makes decryption fail.
+- **Randomness:** password, passphrase and PIN generation uses `crypto.getRandomValues` (the
+  browser's OS-backed CSPRNG; pqbox exposes no general random-number source) with rejection
+  sampling (no modulo bias); one character of each selected class is guaranteed via a secure
+  shuffle (no positional bias). Keys, salts and nonces come from pqbox.
 - **No recovery, by design.** There is no server, no reset email, no backdoor. A forgotten master
   password means the vault is gone. Export a backup.
 - **Share links** carry the encrypted secret in the URL fragment. Fragments are not sent to the
@@ -57,32 +68,34 @@ that works fully offline once loaded (installable as a PWA).
   stripped without breaking decryption, and the app refuses to reveal an expired secret. This is
   soft expiry, enforced by the opening device's clock: without a server there is still **no
   revocation and no one-time view** — the app says so rather than pretending otherwise.
-- **Honest limits:** JavaScript strings cannot be zeroed from memory; an unlocked vault is
+- **Honest limits:** JavaScript strings cannot be zeroed from memory; while the vault is unlocked
+  its derived key is held as bytes in the page's memory (wiped on lock); an unlocked vault is
   readable by anyone with access to your unlocked device/session (that is the threat model of any
   password manager while open); clipboard auto-clear is best-effort (browsers block clipboard
   writes from unfocused tabs); browser storage is per-origin and every `maxgfr.github.io` app
   shares this one, so the preferences sit under `genpass.*` in `localStorage`, the vault in its
   own IndexedDB database (a full `localStorage` cannot stop it saving), the offline caches under
   `genpass-*` — and the vault blob is encrypted, since the other sites can read it.
-- **Supply chain:** four runtime dependencies beyond React. `qrcode` (MIT) for QR module-matrix
-  encoding; `pdf-lib` (MIT), `pdfjs-dist` (Apache-2.0) and `heic-to` (LGPL-3.0) for the Watermark
-  tab only, all three loaded by dynamic `import()` so none is in the initial bundle and none is
-  reachable from the generator, the vault, or the share flow. Web Crypto for everything
-  cryptographic — still no crypto libraries. ZIP writing and file-type sniffing are ~250 lines in
-  `src/lib/`, not a dependency.
-- **What each of the three costs, and when.** `pdf-lib` (~435 KB) writes the watermark into a PDF
+- **Supply chain:** five runtime dependencies beyond React. `pqbox` (MIT) for every cryptographic
+  operation, loaded by dynamic `import()` the first time the vault or a share link needs it
+  (~780 KB with its embedded WebAssembly, precached for offline use), so the generator never runs
+  it. `qrcode` (MIT) for QR module-matrix encoding; `pdf-lib` (MIT), `pdfjs-dist` (Apache-2.0) and
+  `heic-to` (LGPL-3.0) for the Watermark tab only, all three loaded by dynamic `import()` so none
+  is in the initial bundle and none is reachable from the generator, the vault, or the share
+  flow. ZIP writing and file-type sniffing are ~250 lines in `src/lib/`, not a dependency.
+- **What the three Watermark libraries cost, and when.** `pdf-lib` (~435 KB) writes the watermark into a PDF
   and is precached, so PDF watermarking works offline from the first load. `pdfjs-dist` (~1.7 MB
   with its worker and the 14 standard fonts) only *draws* a PDF page for the preview;
   `heic-to` (~3 MB) only decodes HEIC. Those two are fetched on first use and cached, never
   precached — a user who generates passwords and never opens the tab downloads none of it.
-- **The CSP** (`default-src 'none'`, injected at build time, still **no external hosts**) gained
-  exactly one relaxation for the Watermark tab: `worker-src 'self' blob:` (plus `child-src` for
-  Safari < 15.5). `heic-to` starts its libheif decoder in a worker built from an inline Blob, and
-  `worker-src 'self'` blocks that outright. Deliberately *not* added: `'unsafe-eval'` — the app
-  imports `heic-to/csp`, the build with no `new Function` — and `'wasm-unsafe-eval'`, which is
-  simply unnecessary: `heic-to` ships an asm.js build of libheif, not WebAssembly. `script-src`
-  is untouched, and `connect-src 'self'` still means nothing inside that worker can call out.
-  Dropping HEIC support would revert the directive and nothing else. `pdfjs-dist` needed no
+- **The CSP** (`default-src 'none'`, injected at build time, still **no external hosts**) has
+  exactly two relaxations. `script-src 'self' 'wasm-unsafe-eval'` lets the page compile
+  WebAssembly — pqbox's embedded module — and nothing else: no `eval`, no `new Function`. And
+  `worker-src 'self' blob:` (plus `child-src` for Safari < 15.5) for the Watermark tab: `heic-to`
+  starts its libheif decoder in a worker built from an inline Blob, and `worker-src 'self'` blocks
+  that outright. Deliberately *not* added: `'unsafe-eval'` — the app imports `heic-to/csp`, the
+  build with no `new Function`, and `heic-to` ships an asm.js build of libheif, not WebAssembly.
+  `connect-src 'self'` still means nothing inside that worker can call out. `pdfjs-dist` needed no
   further relaxation: its worker is a same-origin asset covered by `worker-src 'self'`, and pdf.js
   v6 no longer evaluates code.
 - **Licensing:** the project is MIT. `heic-to` is LGPL-3.0 (it embeds libheif and libde265). It
@@ -107,7 +120,7 @@ npm run build      # production build + PWA
 npm run preview    # serve the build at /genpass/
 ```
 
-Pure logic lives in `src/lib/` (no React imports, unit-tested in Node against real Web Crypto);
+Pure logic lives in `src/lib/` (no React imports, unit-tested in Node against the real pqbox);
 React state glue in `src/state/`; components in `src/components/`. Deployed to GitHub Pages by
 `.github/workflows/deploy.yml` on every push to `main` (tests + typecheck + lint + build must pass
 first).

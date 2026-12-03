@@ -132,10 +132,10 @@ export function SettingsView() {
         <p className="vault__locked-hint">
           Everything happens in your browser. Generated passwords never leave this device; the app
           makes no network requests and works fully offline. The vault is stored locally, encrypted
-          with AES-256-GCM using a key derived from your master password (PBKDF2, 1,000,000
-          iterations). Nobody — including this site — can read it without that password, and there
-          is no recovery if you forget it. Settings on this page are stored unencrypted; passwords
-          never are.
+          with XChaCha20-Poly1305 under a key derived from your master password with Argon2id (64
+          MiB, 3 passes), both via pqbox. Without that password the only way in is guessing it, so
+          choose a strong one; there is no recovery if you forget it. Settings on this page are
+          stored unencrypted; passwords never are.
         </p>
       </section>
 

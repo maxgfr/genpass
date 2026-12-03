@@ -9,11 +9,8 @@ import {
 } from './vaultFormat'
 
 const validFile: EncryptedVaultFile = {
-  version: 1,
-  kdf: 'PBKDF2-SHA256',
-  iterations: 600_000,
+  version: 2,
   salt: toBase64(new Uint8Array(16).fill(7)),
-  iv: toBase64(new Uint8Array(12).fill(9)),
   ciphertext: toBase64(new Uint8Array([1, 2, 3, 4])),
 }
 
@@ -42,10 +39,10 @@ describe('serializeVault / parseVaultFile', () => {
     ['bad JSON', 'not json {'],
     ['non-object', '"str"'],
     ['missing salt', JSON.stringify({ ...validFile, salt: undefined })],
-    ['unknown version', JSON.stringify({ ...validFile, version: 2 })],
-    ['unknown kdf', JSON.stringify({ ...validFile, kdf: 'argon2' })],
-    ['non-numeric iterations', JSON.stringify({ ...validFile, iterations: 'many' })],
-    ['non-positive iterations', JSON.stringify({ ...validFile, iterations: 0 })],
+    ['the retired PBKDF2 version', JSON.stringify({ ...validFile, version: 1, kdf: 'PBKDF2-SHA256' })],
+    ['unknown version', JSON.stringify({ ...validFile, version: 3 })],
+    ['a salt that is not 16 bytes', JSON.stringify({ ...validFile, salt: toBase64(new Uint8Array(8)) })],
+    ['a salt that is not base64', JSON.stringify({ ...validFile, salt: '!!!' })],
     ['non-string ciphertext', JSON.stringify({ ...validFile, ciphertext: 42 })],
   ])('rejects %s with VaultFormatError', (_name, json) => {
     expect(() => parseVaultFile(json)).toThrow(VaultFormatError)

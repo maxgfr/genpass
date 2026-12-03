@@ -1,17 +1,27 @@
-// The cryptographic boundary. Web Crypto only — no libraries.
-// Master password → PBKDF2-SHA256 → 256-bit AES-GCM key (non-extractable).
+// The cryptographic boundary. Everything goes through pqbox (Rust compiled to
+// WebAssembly): master password → Argon2id → 256-bit key → XChaCha20-Poly1305.
+// pqbox is imported on first use, so the generator never loads it.
 
-import { randomBytes } from './random'
-import { fromBase64, toBase64, type EncryptedVaultFile, type VaultPayload } from './vaultFormat'
+import type { EncryptedVaultFile, VaultPayload } from './vaultFormat'
+import { fromBase64, toBase64 } from './vaultFormat'
 
-// Above OWASP's 600k floor for PBKDF2-HMAC-SHA256; vault files and share
-// links both store their iteration count, so older artifacts stay readable.
-export const DEFAULT_ITERATIONS = 1_000_000
-export const SALT_BYTES = 16
-export const IV_BYTES = 12
+/** Argon2id costs of format version 2 (vault files and share links alike):
+ *  pqbox's defaults, 64 MiB, 3 passes, 1 lane. They belong to the format
+ *  version: raising them means a new version, never a field in the data. */
+export const KDF_COSTS_V2 = Object.freeze({ mCost: 65_536, tCost: 3, pCost: 1 })
 
-/** Wrong password and tampered data are cryptographically indistinguishable
- *  under GCM — the UI copy must present both possibilities. */
+const text = new TextEncoder()
+/** Associated data, `<app>/v<N>/<purpose>`: a ciphertext opens only as what it was sealed as. */
+export const LABELS = Object.freeze({
+  vault: text.encode('genpass/v2/vault'),
+  shareKey: text.encode('genpass/v2/share-key'),
+  sharePassphrase: text.encode('genpass/v2/share-passphrase'),
+})
+
+const loadPqbox = () => import('pqbox')
+
+/** A wrong password and tampered data are cryptographically indistinguishable
+ *  under an AEAD — the UI copy must present both possibilities. */
 export class VaultDecryptError extends Error {
   constructor() {
     super('Wrong master password, or the vault data is corrupted.')
@@ -19,101 +29,75 @@ export class VaultDecryptError extends Error {
   }
 }
 
-export function generateSalt(): Uint8Array {
-  return randomBytes(SALT_BYTES)
+/** The derived key and its salt; held in memory while unlocked. */
+export interface VaultKey {
+  key: Uint8Array
+  /** base64 */
+  salt: string
 }
 
-export function generateIv(): Uint8Array {
-  return randomBytes(IV_BYTES)
+/** Argon2id runs synchronously in WebAssembly: give the browser a frame to
+ *  paint the busy state before the main thread is held for it. */
+function yieldToPaint(): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, 0))
 }
 
-export async function deriveKey(
-  masterPassword: string,
-  salt: Uint8Array,
-  iterations: number,
-): Promise<CryptoKey> {
-  const material = await crypto.subtle.importKey(
-    'raw',
-    new TextEncoder().encode(masterPassword),
-    'PBKDF2',
-    false,
-    ['deriveKey'],
-  )
-  return crypto.subtle.deriveKey(
-    { name: 'PBKDF2', hash: 'SHA-256', salt: salt as BufferSource, iterations },
-    material,
-    { name: 'AES-GCM', length: 256 },
-    false,
-    ['encrypt', 'decrypt'],
-  )
+/** Argon2id (pqbox `passwordDeriveKey`) at the version-2 costs → 32-byte key.
+ *  A salt shorter than 16 bytes is refused (pqbox `InvalidParams`). */
+export async function deriveKey(password: string, salt: Uint8Array): Promise<Uint8Array> {
+  const pq = await loadPqbox()
+  await yieldToPaint()
+  return pq.passwordDeriveKey(password, salt, { length: 32, ...KDF_COSTS_V2 })
 }
 
-export async function encryptJson(
-  key: CryptoKey,
-  data: unknown,
-): Promise<{ iv: Uint8Array; ciphertext: Uint8Array }> {
-  // Fresh IV on every call — IV reuse under GCM is catastrophic, so the IV is
-  // generated here and is deliberately not a parameter.
-  const iv = generateIv()
-  const plaintext = new TextEncoder().encode(JSON.stringify(data))
-  const ciphertext = await crypto.subtle.encrypt(
-    { name: 'AES-GCM', iv: iv as BufferSource },
-    key,
-    plaintext as BufferSource,
-  )
-  return { iv, ciphertext: new Uint8Array(ciphertext) }
+/** A fresh random 16-byte salt (pqbox). */
+export async function generateSalt(): Promise<Uint8Array> {
+  return (await loadPqbox()).passwordGenerateSalt()
 }
 
-export async function decryptJson<T>(key: CryptoKey, iv: Uint8Array, ciphertext: Uint8Array): Promise<T> {
-  let plaintext: ArrayBuffer
+/** Derive a key under a NEW salt (create vault, change master password). */
+export async function newVaultKey(password: string): Promise<VaultKey> {
+  const salt = await generateSalt()
+  return { key: await deriveKey(password, salt), salt: toBase64(salt) }
+}
+
+/** JSON → pqbox AEAD (XChaCha20-Poly1305 with a fresh random 192-bit nonce
+ *  on every call; the nonce travels inside the output). */
+export async function encryptJson(key: Uint8Array, data: unknown, aad: Uint8Array): Promise<Uint8Array> {
+  const pq = await loadPqbox()
+  return pq.encrypt(key, text.encode(JSON.stringify(data)), { aad })
+}
+
+export async function decryptJson<T>(key: Uint8Array, ciphertext: Uint8Array, aad: Uint8Array): Promise<T> {
+  const pq = await loadPqbox()
+  let plaintext: Uint8Array
   try {
-    plaintext = await crypto.subtle.decrypt(
-      { name: 'AES-GCM', iv: iv as BufferSource },
-      key,
-      ciphertext as BufferSource,
-    )
+    plaintext = pq.decrypt(key, ciphertext, { aad })
   } catch {
     throw new VaultDecryptError()
   }
   return JSON.parse(new TextDecoder().decode(plaintext)) as T
 }
 
-/** Encrypt a payload under a NEW salt derived from the password (create vault,
- *  change master password). */
-export async function sealVault(
-  payload: VaultPayload,
-  masterPassword: string,
-  iterations = DEFAULT_ITERATIONS,
-): Promise<EncryptedVaultFile> {
-  const salt = generateSalt()
-  const key = await deriveKey(masterPassword, salt, iterations)
-  return sealWithKey(key, { salt: toBase64(salt), iterations }, payload)
+/** Encrypt a payload under a NEW salt derived from the password. */
+export async function sealVault(payload: VaultPayload, masterPassword: string): Promise<EncryptedVaultFile> {
+  return sealWithKey(await newVaultKey(masterPassword), payload)
 }
 
 /** Re-encrypt a payload with an already-derived key (entry mutations) —
- *  keeps salt and iterations, fresh IV. */
-export async function sealWithKey(
-  key: CryptoKey,
-  params: Pick<EncryptedVaultFile, 'salt' | 'iterations'>,
-  payload: VaultPayload,
-): Promise<EncryptedVaultFile> {
-  const { iv, ciphertext } = await encryptJson(key, payload)
-  return {
-    version: 1,
-    kdf: 'PBKDF2-SHA256',
-    iterations: params.iterations,
-    salt: params.salt,
-    iv: toBase64(iv),
-    ciphertext: toBase64(ciphertext),
-  }
+ *  keeps the salt, fresh nonce. */
+export async function sealWithKey(vaultKey: VaultKey, payload: VaultPayload): Promise<EncryptedVaultFile> {
+  const ciphertext = await encryptJson(vaultKey.key, payload, LABELS.vault)
+  return { version: 2, salt: vaultKey.salt, ciphertext: toBase64(ciphertext) }
 }
 
-/** Derive the key from the file's own KDF params and decrypt. */
+/** Derive the key from the file's salt and decrypt (parseVaultFile has
+ *  checked the salt's length). */
 export async function openVault(
   file: EncryptedVaultFile,
   masterPassword: string,
-): Promise<{ key: CryptoKey; payload: VaultPayload }> {
-  const key = await deriveKey(masterPassword, fromBase64(file.salt), file.iterations)
-  const payload = await decryptJson<VaultPayload>(key, fromBase64(file.iv), fromBase64(file.ciphertext))
-  return { key, payload }
+): Promise<{ key: VaultKey; payload: VaultPayload }> {
+  const key = await deriveKey(masterPassword, fromBase64(file.salt))
+  const payload = await decryptJson<VaultPayload>(key, fromBase64(file.ciphertext), LABELS.vault)
+  return { key: { key, salt: file.salt }, payload }
 }

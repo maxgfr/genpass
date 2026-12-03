@@ -8,7 +8,7 @@ import { saveVaultFile } from '../../lib/vaultStorage'
 import { SettingsProvider } from '../../state/SettingsProvider'
 import { ToastProvider } from '../../state/useToasts'
 import { VaultProvider } from '../../state/VaultProvider'
-import { TEST_ITERATIONS, storedVault } from '../../test/helpers'
+import { storedVault } from '../../test/helpers'
 import { GeneratorView } from '../generator/GeneratorView'
 import { SettingsView } from './SettingsView'
 
@@ -17,7 +17,7 @@ beforeEach(() => localStorage.clear())
 function renderSettings() {
   return render(
     <SettingsProvider>
-      <VaultProvider iterations={TEST_ITERATIONS}>
+      <VaultProvider>
         <ToastProvider>
           <SettingsView />
         </ToastProvider>
@@ -120,7 +120,7 @@ describe('SettingsView', () => {
 
   it('erases the stored vault after explicit acknowledgment', async () => {
     const user = userEvent.setup()
-    const file = await sealVault({ entries: [] }, 'a-master-pw', TEST_ITERATIONS)
+    const file = await sealVault({ entries: [] }, 'a-master-pw')
     await saveVaultFile(file)
     renderSettings()
 
