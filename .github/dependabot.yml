@@ -14,6 +14,11 @@ updates:
           - react-dom
           - "@types/react"
           - "@types/react-dom"
+      # @vitejs/plugin-react majors require a matching vite major.
+      vite:
+        patterns:
+          - vite
+          - "@vitejs/plugin-react"
   - package-ecosystem: github-actions
     directory: /
     schedule:
