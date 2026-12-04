@@ -15,7 +15,7 @@
   "dependencies": {
     "heic-to": "^1.6.7",
     "pdf-lib": "^1.17.1",
-    "pdfjs-dist": "^6.3.289",
+    "pdfjs-dist": "^6.5.438",
     "pqbox": "^1.2.0",
     "qrcode": "^1.5.4",
     "react": "^19.3.1",
