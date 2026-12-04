@@ -156,3 +156,62 @@ export async function storedVault(): Promise<string | null> {
   const { loadVaultRaw } = await import('../lib/vaultStorage')
   return loadVaultRaw()
 }
+
+/** Writes a raw string as the IndexedDB vault record, bypassing the format —
+ *  for stored data this build cannot read (another version, damage). */
+export async function storeRawVault(raw: string, idb: IDBFactory = globalThis.indexedDB): Promise<void> {
+  const db = await new Promise<IDBDatabase>((ok, fail) => {
+    const req = idb.open('genpass-vault', 1)
+    req.onupgradeneeded = () => req.result.createObjectStore('kv')
+    req.onsuccess = () => ok(req.result)
+    req.onerror = () => fail(req.error)
+  })
+  try {
+    await new Promise<void>((ok, fail) => {
+      const tx = db.transaction('kv', 'readwrite')
+      tx.objectStore('kv').put(raw, 'vault')
+      tx.oncomplete = () => ok()
+      tx.onerror = tx.onabort = () => fail(tx.error)
+    })
+  } finally {
+    db.close()
+  }
+}
+
+export interface DownloadRecorder {
+  /** Every file handed to the browser's download machinery, in order. */
+  files: () => Promise<{ filename: string; text: string }[]>
+  restore: () => void
+}
+
+/** jsdom has no object URLs and does not download: record what would be. */
+export function recordDownloads(): DownloadRecorder {
+  const blobs = new Map<string, Blob>()
+  const taken: { filename: string; blob: Blob }[] = []
+  let n = 0
+  const created = Object.getOwnPropertyDescriptor(URL, 'createObjectURL')
+  const revoked = Object.getOwnPropertyDescriptor(URL, 'revokeObjectURL')
+  Object.defineProperty(URL, 'createObjectURL', {
+    configurable: true,
+    value: (blob: Blob) => {
+      const url = `blob:test/${n++}`
+      blobs.set(url, blob)
+      return url
+    },
+  })
+  Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: () => {} })
+  const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+    const blob = blobs.get(this.href)
+    if (blob) taken.push({ filename: this.download, blob })
+  })
+  return {
+    files: () => Promise.all(taken.map(async ({ filename, blob }) => ({ filename, text: await blob.text() }))),
+    restore() {
+      click.mockRestore()
+      if (created) Object.defineProperty(URL, 'createObjectURL', created)
+      else delete (URL as { createObjectURL?: unknown }).createObjectURL
+      if (revoked) Object.defineProperty(URL, 'revokeObjectURL', revoked)
+      else delete (URL as { revokeObjectURL?: unknown }).revokeObjectURL
+    },
+  }
+}

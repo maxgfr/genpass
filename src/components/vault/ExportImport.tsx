@@ -1,7 +1,8 @@
 import { useRef, useState, type FormEvent } from 'react'
 import { downloadBlob } from '../../lib/download'
+import { vaultBackupFilename } from '../../lib/vaultBackup'
 import { VaultDecryptError } from '../../lib/vaultCrypto'
-import { VaultFormatError } from '../../lib/vaultFormat'
+import { VaultFormatError, VaultVersionError } from '../../lib/vaultFormat'
 import { useToasts } from '../../state/useToasts'
 import { useVault } from '../../state/VaultProvider'
 import { Button } from '../ui/Button'
@@ -9,12 +10,6 @@ import { Dialog } from '../ui/Dialog'
 import { InlineWarning } from '../ui/InlineWarning'
 import { PasswordInput } from '../ui/TextInput'
 import { DownloadIcon, KeyIcon, UploadIcon } from '../ui/icons'
-
-function exportFilename(): string {
-  const d = new Date()
-  const pad = (n: number) => String(n).padStart(2, '0')
-  return `genpass-vault-${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}.json`
-}
 
 export function VaultToolbarExtras() {
   const vault = useVault()
@@ -38,7 +33,7 @@ export function VaultToolbarExtras() {
   const exportVault = () => {
     const blob = vault.exportBlob()
     if (!blob) return
-    downloadBlob(new Blob([blob], { type: 'application/json' }), exportFilename())
+    downloadBlob(new Blob([blob], { type: 'application/json' }), vaultBackupFilename())
     toast('Encrypted vault downloaded')
   }
 
@@ -60,7 +55,9 @@ export function VaultToolbarExtras() {
       setImportPassword('')
       toast('Vault imported')
     } catch (err) {
-      if (err instanceof VaultFormatError) setImportError('This file is not a genpass vault export.')
+      if (err instanceof VaultVersionError)
+        setImportError('This file was exported by another version of genpass, which this version cannot read.')
+      else if (err instanceof VaultFormatError) setImportError('This file is not a genpass vault export.')
       else if (err instanceof VaultDecryptError)
         setImportError('Wrong master password for this file, or the file is corrupted.')
       else setImportError('Could not import the file.')

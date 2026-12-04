@@ -7,26 +7,36 @@ import { Dialog } from '../ui/Dialog'
 import { InlineWarning } from '../ui/InlineWarning'
 import { Segmented } from '../ui/Segmented'
 import { Select } from '../ui/Select'
+import { TextInput } from '../ui/TextInput'
+import { StoredVaultDownload } from '../vault/StoredVaultDownload'
 import { CharacterOptions } from '../generator/CharacterOptions'
 import { PassphraseOptions } from '../generator/PassphraseOptions'
 import { PinOptions } from '../generator/PinOptions'
+
+/** What the user must type to erase the vault: a checkbox is one stray click. */
+const ERASE_CONFIRMATION = 'erase'
 
 export function SettingsView() {
   const { settings, update, unsaved } = useSettings()
   const vault = useVault()
   const { toast } = useToasts()
   const [erasing, setErasing] = useState(false)
-  const [acknowledged, setAcknowledged] = useState(false)
+  const [confirmation, setConfirmation] = useState('')
+  const acknowledged = confirmation.trim().toLowerCase() === ERASE_CONFIRMATION
 
   const entryCount = vault.state.status === 'unlocked' ? vault.state.entries.length : null
-  const nothingToErase = (vault.state.status === 'uninitialized' || vault.state.status === 'loading') && !vault.corrupt
+  const nothingToErase =
+    (vault.state.status === 'uninitialized' || vault.state.status === 'loading') &&
+    !vault.corrupt &&
+    vault.unsupportedVersion === null
 
   const closeErase = () => {
     setErasing(false)
-    setAcknowledged(false)
+    setConfirmation('')
   }
 
   const confirmErase = async () => {
+    if (!acknowledged) return
     closeErase()
     try {
       await vault.eraseVault()
@@ -167,14 +177,27 @@ export function SettingsView() {
                 : ' and every password saved in it'}
               . There is no undo and nothing can be recovered afterwards.
             </InlineWarning>
-            <label className="vault-form__ack">
-              <input
-                type="checkbox"
-                checked={acknowledged}
-                onChange={(e) => setAcknowledged(e.target.checked)}
-              />
-              I understand every saved password will be permanently deleted.
-            </label>
+            {vault.unsupportedVersion !== null && (
+              <InlineWarning>
+                This vault was made by another version of genpass and is not damaged: that version
+                can still open it. Erasing it here deletes its passwords for good.
+              </InlineWarning>
+            )}
+            <p className="vault__locked-hint">
+              Keep a copy first: this downloads the vault exactly as stored, still encrypted, so it
+              can be imported again with its master password.
+            </p>
+            <div>
+              <StoredVaultDownload label="Download a backup first" />
+            </div>
+            <TextInput
+              label={`Type "${ERASE_CONFIRMATION}" to confirm`}
+              value={confirmation}
+              onChange={(e) => setConfirmation(e.target.value)}
+              autoComplete="off"
+              autoCapitalize="off"
+              spellCheck={false}
+            />
             <div className="dialog__actions">
               <Button onClick={closeErase}>Cancel</Button>
               <Button type="submit" variant="danger" disabled={!acknowledged}>

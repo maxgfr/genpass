@@ -8,7 +8,7 @@ import { saveVaultFile } from '../../lib/vaultStorage'
 import { SettingsProvider } from '../../state/SettingsProvider'
 import { ToastProvider } from '../../state/useToasts'
 import { VaultProvider } from '../../state/VaultProvider'
-import { storedVault } from '../../test/helpers'
+import { recordDownloads, storeRawVault, storedVault } from '../../test/helpers'
 import { GeneratorView } from '../generator/GeneratorView'
 import { SettingsView } from './SettingsView'
 
@@ -118,10 +118,11 @@ describe('SettingsView', () => {
     await waitFor(() => expect(trigger.disabled).toBe(true))
   })
 
-  it('erases the stored vault after explicit acknowledgment', async () => {
+  it('erases the stored vault only after the confirmation word is typed, offering a backup first', async () => {
     const user = userEvent.setup()
     const file = await sealVault({ entries: [] }, 'a-master-pw')
     await saveVaultFile(file)
+    const stored = await storedVault()
     renderSettings()
 
     const trigger = (await screen.findByRole('button', { name: 'Erase vault…' })) as HTMLButtonElement
@@ -129,12 +130,47 @@ describe('SettingsView', () => {
     await user.click(trigger)
 
     const dialog = within(screen.getByRole('dialog'))
+    expect(dialog.queryByRole('checkbox')).toBeNull()
+
+    const downloads = recordDownloads()
+    try {
+      await user.click(dialog.getByRole('button', { name: /download a backup first/i }))
+      await screen.findByText(/stored vault downloaded/i)
+      expect((await downloads.files()).map((f) => f.text)).toEqual([stored])
+    } finally {
+      downloads.restore()
+    }
+
     const confirm = dialog.getByRole('button', { name: /erase vault forever/i }) as HTMLButtonElement
     expect(confirm.disabled).toBe(true)
-    await user.click(dialog.getByRole('checkbox'))
+    const input = dialog.getByLabelText(/type "erase" to confirm/i)
+    await user.type(input, 'eras')
+    expect(confirm.disabled).toBe(true)
+    // Enter in the field must not erase before the word is complete.
+    await user.type(input, '{Enter}')
+    expect(await storedVault()).toBe(stored)
+    await user.type(input, 'e')
+    expect(confirm.disabled).toBe(false)
     await user.click(confirm)
 
     expect(await screen.findByText(/vault erased/i)).toBeTruthy()
     expect(await storedVault()).toBeNull()
+  })
+
+  it('keeps a vault from another version, says it is not damaged, and still needs the typed word', async () => {
+    const user = userEvent.setup()
+    const older = '{ "version": 1, "kdf": "PBKDF2-SHA256", "iterations": 1, "salt": "AA==", "iv": "AA==", "ciphertext": "AA==" }'
+    await storeRawVault(older)
+    renderSettings()
+
+    const trigger = (await screen.findByRole('button', { name: 'Erase vault…' })) as HTMLButtonElement
+    await waitFor(() => expect(trigger.disabled).toBe(false))
+    await user.click(trigger)
+    const dialog = within(screen.getByRole('dialog'))
+    expect(dialog.getByText(/made by another version of genpass and is not damaged/i)).toBeTruthy()
+    expect(dialog.getByRole('button', { name: /download a backup first/i })).toBeTruthy()
+    expect((dialog.getByRole('button', { name: /erase vault forever/i }) as HTMLButtonElement).disabled).toBe(true)
+    await user.click(dialog.getByRole('button', { name: /cancel/i }))
+    expect(await storedVault()).toBe(older)
   })
 })

@@ -1,15 +1,16 @@
 import { IDBFactory } from 'fake-indexeddb'
 import { describe, expect, it } from 'vitest'
-import { memoryStorage } from '../test/helpers'
+import { memoryStorage, storeRawVault } from '../test/helpers'
 import {
   StorageError,
   VAULT_STORAGE_KEY,
   clearVault,
   loadVaultFile,
   loadVaultRaw,
+  readStoredVaultCopies,
   saveVaultFile,
 } from './vaultStorage'
-import { VaultFormatError, toBase64, type EncryptedVaultFile } from './vaultFormat'
+import { VaultFormatError, VaultVersionError, toBase64, type EncryptedVaultFile } from './vaultFormat'
 
 const file: EncryptedVaultFile = {
   version: 2,
@@ -89,5 +90,37 @@ describe('vaultStorage', () => {
 
   it('surfaces quota failures as StorageError', async () => {
     await expect(saveVaultFile(file, { idb: null, storage: fullStorage() })).rejects.toThrow(StorageError)
+  })
+
+  it('keeps a vault from another version byte for byte, and reports it as such', async () => {
+    const b = backends()
+    const older = '{ "version": 1, "kdf": "PBKDF2-SHA256", "iterations": 1, "salt": "AA==", "iv": "AA==", "ciphertext": "AA==" }'
+    b.storage.setItem(VAULT_STORAGE_KEY, older)
+    await expect(loadVaultFile(b)).rejects.toThrow(VaultVersionError)
+    // Moved into IndexedDB unchanged; the identical localStorage copy is dropped.
+    expect(await readStoredVaultCopies(b)).toEqual({ indexedDb: older, localStorage: null })
+    await expect(loadVaultFile(b)).rejects.toThrow(VaultVersionError)
+  })
+
+  it('keeps a localStorage copy that differs from the IndexedDB record', async () => {
+    const b = backends()
+    await storeRawVault('{"version":3}', b.idb)
+    b.storage.setItem(VAULT_STORAGE_KEY, JSON.stringify(file))
+    expect(await loadVaultRaw(b)).toBe('{"version":3}')
+    expect(b.storage.getItem(VAULT_STORAGE_KEY)).toBe(JSON.stringify(file))
+  })
+
+  it('readStoredVaultCopies reads both stores without moving or removing anything', async () => {
+    const b = backends()
+    expect(await readStoredVaultCopies(b)).toEqual({ indexedDb: null, localStorage: null })
+    b.storage.setItem(VAULT_STORAGE_KEY, '{corrupt')
+    expect(await readStoredVaultCopies(b)).toEqual({ indexedDb: null, localStorage: '{corrupt' })
+    expect(b.storage.getItem(VAULT_STORAGE_KEY)).toBe('{corrupt')
+    await storeRawVault('{"version":3}', b.idb)
+    expect(await readStoredVaultCopies(b)).toEqual({ indexedDb: '{"version":3}', localStorage: '{corrupt' })
+    expect(await readStoredVaultCopies({ idb: null, storage: b.storage })).toEqual({
+      indexedDb: null,
+      localStorage: '{corrupt',
+    })
   })
 })

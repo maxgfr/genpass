@@ -103,4 +103,15 @@ describe('import', () => {
     await user.click(screen.getByRole('button', { name: /replace vault/i }))
     expect(await screen.findByText(/not a genpass vault export/i)).toBeTruthy()
   })
+
+  it('says a file from another genpass version is not readable here, rather than not a vault', async () => {
+    renderVault()
+    const user = await createUnlockedVault()
+    const newer = JSON.stringify({ version: 3, salt: 'AAAAAAAAAAAAAAAAAAAAAA==', ciphertext: 'AQIDBA==' })
+    await user.upload(screen.getByLabelText(/import vault file/i), new File([newer], 'v3.json', { type: 'application/json' }))
+    await user.type(screen.getByLabelText(/master password of the imported file/i), 'whatever-pw')
+    await user.click(screen.getByRole('button', { name: /replace vault/i }))
+    expect(await screen.findByText(/exported by another version of genpass/i)).toBeTruthy()
+    expect(screen.queryByText(/not a genpass vault export/i)).toBeNull()
+  })
 })
