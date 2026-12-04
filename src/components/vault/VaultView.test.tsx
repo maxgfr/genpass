@@ -5,6 +5,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { SettingsProvider } from '../../state/SettingsProvider'
 import { ToastProvider } from '../../state/useToasts'
 import { VaultProvider } from '../../state/VaultProvider'
+import { VAULT_STORAGE_KEY } from '../../lib/vaultStorage'
+import { recordDownloads, storeRawVault, storedVault } from '../../test/helpers'
 import { VaultView } from './VaultView'
 
 const writeText = vi.fn<(t: string) => Promise<void>>()
@@ -126,5 +128,67 @@ describe('VaultView', () => {
     await user.type(screen.getByLabelText(/^master password$/i), 'a-long-master-pw')
     await user.click(screen.getByRole('button', { name: /unlock/i }))
     await screen.findByText(/your vault is empty/i)
+  })
+})
+
+const OLDER = '{ "version": 1, "kdf": "PBKDF2-SHA256", "iterations": 1000000, "salt": "AA==", "iv": "AA==", "ciphertext": "AQID" }'
+const NEWER = JSON.stringify({ version: 3, salt: 'AAAAAAAAAAAAAAAAAAAAAA==', ciphertext: 'AQIDBA==', kdf: 'future' })
+
+describe('VaultView with a stored vault this build cannot open', () => {
+  it.each([
+    ['an older', OLDER],
+    ['a newer', NEWER],
+  ])('keeps %s version untouched, never calls it damaged, and offers it as stored', async (_name, raw) => {
+    await storeRawVault(raw)
+    const downloads = recordDownloads()
+    try {
+      const user = setupUser()
+      renderVault()
+      expect(
+        await screen.findByText(/this vault was made by another version of genpass; it is kept untouched/i),
+      ).toBeTruthy()
+      expect(screen.queryByText(/stored vault data is damaged/i)).toBeNull()
+      expect(screen.queryByText(/could not be read/i)).toBeNull()
+      expect(screen.queryByText(/create your vault/i)).toBeNull()
+
+      await user.click(screen.getByRole('button', { name: /download the stored vault/i }))
+      await screen.findByText(/stored vault downloaded/i)
+      const files = await downloads.files()
+      expect(files).toHaveLength(1)
+      expect(files[0]!.filename).toMatch(/^genpass-vault-\d{4}-\d{2}-\d{2}\.json$/)
+      expect(files[0]!.text).toBe(raw)
+    } finally {
+      downloads.restore()
+    }
+    expect(await storedVault()).toBe(raw)
+  })
+
+  it('offers both copies when localStorage holds a different one', async () => {
+    await storeRawVault(NEWER)
+    localStorage.setItem(VAULT_STORAGE_KEY, OLDER)
+    const downloads = recordDownloads()
+    try {
+      const user = setupUser()
+      renderVault()
+      await user.click(await screen.findByRole('button', { name: /download the stored vault/i }))
+      await screen.findByText(/2 stored copies of the vault downloaded/i)
+      expect((await downloads.files()).map((f) => f.text)).toEqual([NEWER, OLDER])
+    } finally {
+      downloads.restore()
+    }
+    expect(localStorage.getItem(VAULT_STORAGE_KEY)).toBe(OLDER)
+  })
+
+  it.each([
+    ['invalid JSON', '{corrupt'],
+    ['a malformed vault at the supported version', JSON.stringify({ version: 2, salt: 'short', ciphertext: 'AA==' })],
+    ['a vault with no version', JSON.stringify({ salt: 'AAAAAAAAAAAAAAAAAAAAAA==', ciphertext: 'AA==' })],
+  ])('reports %s as damaged, distinctly, and keeps it', async (_name, raw) => {
+    await storeRawVault(raw)
+    renderVault()
+    expect(await screen.findByText(/stored vault data is damaged/i)).toBeTruthy()
+    expect(screen.queryByText(/another version of genpass/i)).toBeNull()
+    expect(screen.getByRole('button', { name: /download the stored vault/i })).toBeTruthy()
+    expect(await storedVault()).toBe(raw)
   })
 })

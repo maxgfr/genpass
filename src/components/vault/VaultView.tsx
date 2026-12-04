@@ -8,6 +8,7 @@ import { LockIcon, PlusIcon } from '../ui/icons'
 import { AddEntryDialog } from './AddEntryDialog'
 import { CreateVaultForm } from './CreateVaultForm'
 import { EntryRow } from './EntryRow'
+import { StoredVaultDownload } from './StoredVaultDownload'
 import { UnlockForm } from './UnlockForm'
 import { VaultToolbarExtras } from './ExportImport'
 
@@ -19,12 +20,34 @@ export function VaultView({ onShare }: VaultViewProps = {}) {
   const vault = useVault()
   const [adding, setAdding] = useState(false)
 
+  if (vault.unsupportedVersion !== null) {
+    return (
+      <section className="panel" aria-label="Vault from another version">
+        <InlineWarning>
+          This vault was made by another version of genpass; it is kept untouched. It is not
+          damaged: this version only reads a different vault format. Download it as stored and open
+          it with a genpass version that reads it. Do not erase it — that deletes its passwords for
+          good.
+        </InlineWarning>
+        <div>
+          <StoredVaultDownload />
+        </div>
+      </section>
+    )
+  }
+
   if (vault.corrupt) {
     return (
-      <InlineWarning danger>
-        The stored vault data could not be read. It has not been touched — if you have an exported
-        backup, erase the vault from Settings, create a fresh one, and import the backup.
-      </InlineWarning>
+      <section className="panel" aria-label="Damaged vault">
+        <InlineWarning danger>
+          The stored vault data is damaged and could not be read. It has not been touched. Download
+          it as stored first; then, if you have an exported backup, erase the vault from Settings,
+          create a fresh one, and import the backup.
+        </InlineWarning>
+        <div>
+          <StoredVaultDownload />
+        </div>
+      </section>
     )
   }
 

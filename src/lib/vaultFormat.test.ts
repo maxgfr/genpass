@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   VaultFormatError,
+  VaultVersionError,
   fromBase64,
   parseVaultFile,
   serializeVault,
@@ -39,12 +40,38 @@ describe('serializeVault / parseVaultFile', () => {
     ['bad JSON', 'not json {'],
     ['non-object', '"str"'],
     ['missing salt', JSON.stringify({ ...validFile, salt: undefined })],
-    ['the retired PBKDF2 version', JSON.stringify({ ...validFile, version: 1, kdf: 'PBKDF2-SHA256' })],
-    ['unknown version', JSON.stringify({ ...validFile, version: 3 })],
     ['a salt that is not 16 bytes', JSON.stringify({ ...validFile, salt: toBase64(new Uint8Array(8)) })],
     ['a salt that is not base64', JSON.stringify({ ...validFile, salt: '!!!' })],
     ['non-string ciphertext', JSON.stringify({ ...validFile, ciphertext: 42 })],
   ])('rejects %s with VaultFormatError', (_name, json) => {
     expect(() => parseVaultFile(json)).toThrow(VaultFormatError)
+  })
+
+  it.each([
+    ['the older PBKDF2 version', JSON.stringify({ version: 1, kdf: 'PBKDF2-SHA256', iterations: 1, salt: 'AA==', iv: 'AA==', ciphertext: 'AA==' })],
+    ['a newer version', JSON.stringify({ ...validFile, version: 3 })],
+    ['a newer version with fields this build does not know', JSON.stringify({ version: 7, blob: 'AA==' })],
+  ])('reports %s as VaultVersionError, not as damage', (_name, json) => {
+    const err = (() => {
+      try {
+        parseVaultFile(json)
+      } catch (e) {
+        return e
+      }
+    })()
+    expect(err).toBeInstanceOf(VaultVersionError)
+    // Still a VaultFormatError, so every existing catch keeps refusing it.
+    expect(err).toBeInstanceOf(VaultFormatError)
+    expect((err as VaultVersionError).version).toBe(JSON.parse(json).version)
+  })
+
+  it.each([
+    ['a missing version', JSON.stringify({ salt: validFile.salt, ciphertext: validFile.ciphertext })],
+    ['a string version', JSON.stringify({ ...validFile, version: '2' })],
+    ['a fractional version', JSON.stringify({ ...validFile, version: 2.5 })],
+    ['version 0', JSON.stringify({ ...validFile, version: 0 })],
+  ])('treats %s as damage rather than another version', (_name, json) => {
+    expect(() => parseVaultFile(json)).toThrow(VaultFormatError)
+    expect(() => parseVaultFile(json)).not.toThrow(VaultVersionError)
   })
 })

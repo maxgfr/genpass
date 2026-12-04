@@ -27,10 +27,25 @@ export interface EncryptedVaultFile {
   ciphertext: string
 }
 
+/** The only format version this build reads and writes. */
+export const VAULT_FORMAT_VERSION = 2
+
 export class VaultFormatError extends Error {
   constructor(message: string) {
     super(message)
     this.name = 'VaultFormatError'
+  }
+}
+
+/** The data declares a format version this build does not read, older or
+ *  newer. It is not corrupt — only unreadable here — so it must be kept
+ *  untouched and never presented as something to erase. */
+export class VaultVersionError extends VaultFormatError {
+  readonly version: number
+  constructor(version: number) {
+    super(`Vault format version ${version} is not one this version of genpass reads.`)
+    this.name = 'VaultVersionError'
+    this.version = version
   }
 }
 
@@ -66,7 +81,13 @@ export function parseVaultFile(json: string): EncryptedVaultFile {
     throw new VaultFormatError('Vault file must be a JSON object.')
   }
   const obj = raw as Record<string, unknown>
-  if (obj.version !== 2) throw new VaultFormatError(`Unsupported vault version: ${String(obj.version)}`)
+  // A whole-number version other than ours is a vault from another genpass;
+  // anything else in that field is damage.
+  if (typeof obj.version === 'number' && Number.isInteger(obj.version) && obj.version > 0) {
+    if (obj.version !== VAULT_FORMAT_VERSION) throw new VaultVersionError(obj.version)
+  } else {
+    throw new VaultFormatError(`Invalid vault version: ${String(obj.version)}`)
+  }
   for (const field of ['salt', 'ciphertext'] as const) {
     if (typeof obj[field] !== 'string' || obj[field].length === 0) {
       throw new VaultFormatError(`Missing or invalid field: ${field}`)

@@ -78,9 +78,40 @@ export async function loadVaultRaw(backends?: VaultBackends): Promise<string | n
     }
     raw = old
   }
-  // Moved (now or by an interrupted earlier run): the key is genpass's own, drop it.
-  if (old !== null) storage.removeItem(VAULT_STORAGE_KEY)
+  // Moved (now or by an interrupted earlier run): the key is genpass's own,
+  // drop it. A copy that differs from the IndexedDB record is kept: it may be
+  // the only one left of some data, and Erase or a raw download still reach it.
+  if (old !== null && old === raw) storage.removeItem(VAULT_STORAGE_KEY)
   return raw
+}
+
+/** Every stored copy of the vault, byte for byte, read without moving or
+ *  removing anything: what Erase would delete, for a raw backup. */
+export interface StoredVaultCopies {
+  /** The IndexedDB record (`genpass-vault` / `kv` / `vault`), null when absent or unreadable. */
+  indexedDb: string | null
+  /** The `genpass.vault` localStorage copy, null when absent. */
+  localStorage: string | null
+}
+
+export async function readStoredVaultCopies(backends?: VaultBackends): Promise<StoredVaultCopies> {
+  const { idb, storage } = resolve(backends)
+  let indexedDb: string | null = null
+  if (idb) {
+    try {
+      const record = await withStore<unknown>(idb, 'readonly', (s) => s.get(RECORD))
+      if (typeof record === 'string') indexedDb = record
+    } catch {
+      // IndexedDB unavailable: nothing of the vault can be there.
+    }
+  }
+  let local: string | null = null
+  try {
+    local = storage.getItem(VAULT_STORAGE_KEY)
+  } catch {
+    // Storage access denied: nothing readable there.
+  }
+  return { indexedDb, localStorage: local }
 }
 
 /**

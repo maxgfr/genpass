@@ -10,7 +10,7 @@ import {
   type ReactNode,
 } from 'react'
 import { newVaultKey, openVault, sealWithKey, type VaultKey } from '../lib/vaultCrypto'
-import { parseVaultFile, serializeVault, type VaultEntry } from '../lib/vaultFormat'
+import { VaultVersionError, parseVaultFile, serializeVault, type VaultEntry } from '../lib/vaultFormat'
 import { clearVault, loadVaultFile, saveVaultFile } from '../lib/vaultStorage'
 import { removeEntry, upsertEntry, vaultReducer, type VaultState } from './vaultReducer'
 
@@ -24,8 +24,13 @@ export interface NewEntry {
 
 export interface VaultApi {
   state: VaultState
-  /** True when stored vault data exists but cannot be parsed. */
+  /** True when stored vault data exists but is damaged (not JSON, malformed
+   *  fields at the supported version). */
   corrupt: boolean
+  /** Format version of a stored vault written by another genpass (older or
+   *  newer), which this build does not read; null otherwise. That vault is
+   *  intact and kept untouched: never presented as damaged. */
+  unsupportedVersion: number | null
   createVault: (masterPassword: string) => Promise<void>
   unlock: (masterPassword: string) => Promise<void>
   lock: () => void
@@ -36,7 +41,7 @@ export interface VaultApi {
   exportBlob: () => string | null
   importReplace: (json: string, password: string) => Promise<void>
   /** Destructive reset: deletes the stored vault and every entry in it.
-   *  The only way out of a forgotten master password or a corrupt blob. */
+   *  The only way out of a forgotten master password or a damaged blob. */
   eraseVault: () => Promise<void>
 }
 
@@ -49,6 +54,7 @@ interface VaultProviderProps {
 export function VaultProvider({ children }: VaultProviderProps) {
   const [state, dispatch] = useReducer(vaultReducer, { status: 'loading' })
   const [corrupt, setCorrupt] = useState(false)
+  const [unsupportedVersion, setUnsupportedVersion] = useState<number | null>(null)
   // The key lives ONLY here — never in reducer state, wiped on lock.
   const keyRef = useRef<VaultKey | null>(null)
   const setKey = useCallback((next: VaultKey | null) => {
@@ -64,10 +70,13 @@ export function VaultProvider({ children }: VaultProviderProps) {
       (file) => {
         if (live) dispatch({ type: 'INITIALIZED', file })
       },
-      () => {
-        // Corrupted blob: refuse to treat as uninitialized — a save would
-        // overwrite possibly recoverable data.
-        if (live) setCorrupt(true)
+      (err: unknown) => {
+        if (!live) return
+        // Either way the state stays 'loading', never 'uninitialized': a
+        // save would overwrite data that is intact or possibly recoverable.
+        // A vault from another genpass is not damaged: say so, leave it be.
+        if (err instanceof VaultVersionError) setUnsupportedVersion(err.version)
+        else setCorrupt(true)
       },
     )
     return () => {
@@ -179,6 +188,7 @@ export function VaultProvider({ children }: VaultProviderProps) {
     await clearVault()
     setKey(null)
     setCorrupt(false)
+    setUnsupportedVersion(null)
     dispatch({ type: 'ERASED' })
   }, [setKey])
 
@@ -186,6 +196,7 @@ export function VaultProvider({ children }: VaultProviderProps) {
     () => ({
       state,
       corrupt,
+      unsupportedVersion,
       createVault,
       unlock,
       lock,
@@ -197,7 +208,7 @@ export function VaultProvider({ children }: VaultProviderProps) {
       importReplace,
       eraseVault,
     }),
-    [state, corrupt, createVault, unlock, lock, addEntry, updateEntry, deleteEntry, changeMasterPassword, exportBlob, importReplace, eraseVault],
+    [state, corrupt, unsupportedVersion, createVault, unlock, lock, addEntry, updateEntry, deleteEntry, changeMasterPassword, exportBlob, importReplace, eraseVault],
   )
 
   return <VaultContext.Provider value={api}>{children}</VaultContext.Provider>
