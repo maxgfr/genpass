@@ -9,8 +9,21 @@ import {
   useState,
   type ReactNode,
 } from 'react'
-import { newVaultKey, openVault, sealWithKey, type VaultKey } from '../lib/vaultCrypto'
-import { parseVaultFile, serializeVault, type VaultEntry } from '../lib/vaultFormat'
+import {
+  DEFAULT_ITERATIONS,
+  deriveKey,
+  generateSalt,
+  openVault,
+  sealWithKey,
+} from '../lib/vaultCrypto'
+import {
+  VaultVersionError,
+  parseVaultFile,
+  serializeVault,
+  toBase64,
+  type EncryptedVaultFile,
+  type VaultEntry,
+} from '../lib/vaultFormat'
 import { clearVault, loadVaultFile, saveVaultFile } from '../lib/vaultStorage'
 import { removeEntry, upsertEntry, vaultReducer, type VaultState } from './vaultReducer'
 
@@ -26,6 +39,9 @@ export interface VaultApi {
   state: VaultState
   /** True when stored vault data exists but cannot be parsed. */
   corrupt: boolean
+  /** Format version of a stored vault written by a newer genpass, which this
+   *  build cannot read (null otherwise). The data is kept untouched. */
+  newerVersion: number | null
   createVault: (masterPassword: string) => Promise<void>
   unlock: (masterPassword: string) => Promise<void>
   lock: () => void
@@ -44,17 +60,16 @@ const VaultContext = createContext<VaultApi | null>(null)
 
 interface VaultProviderProps {
   children: ReactNode
+  /** Production default 1M; tests pass a low value. */
+  iterations?: number
 }
 
-export function VaultProvider({ children }: VaultProviderProps) {
+export function VaultProvider({ children, iterations = DEFAULT_ITERATIONS }: VaultProviderProps) {
   const [state, dispatch] = useReducer(vaultReducer, { status: 'loading' })
   const [corrupt, setCorrupt] = useState(false)
-  // The key lives ONLY here — never in reducer state, wiped on lock.
-  const keyRef = useRef<VaultKey | null>(null)
-  const setKey = useCallback((next: VaultKey | null) => {
-    if (keyRef.current && keyRef.current !== next) keyRef.current.key.fill(0)
-    keyRef.current = next
-  }, [])
+  const [newerVersion, setNewerVersion] = useState<number | null>(null)
+  // The key lives ONLY here — never in reducer state, gone on lock.
+  const keyRef = useRef<CryptoKey | null>(null)
   // Serialize saves so two rapid mutations cannot interleave writes.
   const saveChain = useRef<Promise<unknown>>(Promise.resolve())
 
@@ -64,10 +79,13 @@ export function VaultProvider({ children }: VaultProviderProps) {
       (file) => {
         if (live) dispatch({ type: 'INITIALIZED', file })
       },
-      () => {
+      (err: unknown) => {
+        if (!live) return
+        // A vault from a newer genpass is not corrupt: say so, and leave it be.
+        if (err instanceof VaultVersionError) setNewerVersion(err.version)
         // Corrupted blob: refuse to treat as uninitialized — a save would
         // overwrite possibly recoverable data.
-        if (live) setCorrupt(true)
+        else setCorrupt(true)
       },
     )
     return () => {
@@ -76,12 +94,9 @@ export function VaultProvider({ children }: VaultProviderProps) {
   }, [])
 
   const persist = useCallback(
-    (key: VaultKey, entries: VaultEntry[]) => {
-      // A copy of the key: a lock while this save waits in the chain wipes
-      // the live key, and must not leave the save sealing under zeros.
-      const own: VaultKey = { key: key.key.slice(), salt: key.salt }
+    (key: CryptoKey, base: Pick<EncryptedVaultFile, 'salt' | 'iterations'>, entries: VaultEntry[]) => {
       const task = saveChain.current.then(async () => {
-        const file = await sealWithKey(own, { entries }).finally(() => own.key.fill(0))
+        const file = await sealWithKey(key, base, { entries })
         await saveVaultFile(file)
         return file
       })
@@ -93,35 +108,36 @@ export function VaultProvider({ children }: VaultProviderProps) {
 
   const createVault = useCallback(
     async (masterPassword: string) => {
-      const key = await newVaultKey(masterPassword)
-      const file = await sealWithKey(key, { entries: [] })
+      const salt = generateSalt()
+      const key = await deriveKey(masterPassword, salt, iterations)
+      const file = await sealWithKey(key, { salt: toBase64(salt), iterations }, { entries: [] })
       await saveVaultFile(file)
-      setKey(key)
+      keyRef.current = key
       dispatch({ type: 'CREATED', file })
     },
-    [setKey],
+    [iterations],
   )
 
   const unlock = useCallback(
     async (masterPassword: string) => {
       if (state.status !== 'locked') throw new Error('Vault is not locked')
       const { key, payload } = await openVault(state.file, masterPassword)
-      setKey(key)
+      keyRef.current = key
       dispatch({ type: 'UNLOCKED', entries: payload.entries })
     },
-    [state, setKey],
+    [state],
   )
 
   const lock = useCallback(() => {
-    setKey(null)
+    keyRef.current = null
     dispatch({ type: 'LOCK' })
-  }, [setKey])
+  }, [])
 
   const mutateEntries = useCallback(
     async (mutate: (entries: readonly VaultEntry[]) => VaultEntry[]) => {
       if (state.status !== 'unlocked' || !keyRef.current) throw new Error('Vault is locked')
       const entries = mutate(state.entries)
-      const file = await persist(keyRef.current, entries)
+      const file = await persist(keyRef.current, state.file, entries)
       dispatch({ type: 'SAVED', file, entries })
     },
     [state, persist],
@@ -151,15 +167,15 @@ export function VaultProvider({ children }: VaultProviderProps) {
     async (current: string, next: string) => {
       if (state.status !== 'unlocked') throw new Error('Vault is locked')
       // Verify the current password against the stored file before rekeying.
-      const check = await openVault(state.file, current)
-      check.key.key.fill(0)
-      const key = await newVaultKey(next)
-      const file = await sealWithKey(key, { entries: state.entries })
+      await openVault(state.file, current)
+      const salt = generateSalt()
+      const key = await deriveKey(next, salt, iterations)
+      const file = await sealWithKey(key, { salt: toBase64(salt), iterations }, { entries: state.entries })
       await saveVaultFile(file)
-      setKey(key)
+      keyRef.current = key
       dispatch({ type: 'SAVED', file, entries: state.entries })
     },
-    [state, setKey],
+    [state, iterations],
   )
 
   const exportBlob = useCallback(() => {
@@ -171,21 +187,23 @@ export function VaultProvider({ children }: VaultProviderProps) {
     const file = parseVaultFile(json)
     const { key, payload } = await openVault(file, password)
     await saveVaultFile(file)
-    setKey(key)
+    keyRef.current = key
     dispatch({ type: 'REPLACED', file, entries: payload.entries })
-  }, [setKey])
+  }, [])
 
   const eraseVault = useCallback(async () => {
     await clearVault()
-    setKey(null)
+    keyRef.current = null
     setCorrupt(false)
+    setNewerVersion(null)
     dispatch({ type: 'ERASED' })
-  }, [setKey])
+  }, [])
 
   const api = useMemo<VaultApi>(
     () => ({
       state,
       corrupt,
+      newerVersion,
       createVault,
       unlock,
       lock,
@@ -197,7 +215,7 @@ export function VaultProvider({ children }: VaultProviderProps) {
       importReplace,
       eraseVault,
     }),
-    [state, corrupt, createVault, unlock, lock, addEntry, updateEntry, deleteEntry, changeMasterPassword, exportBlob, importReplace, eraseVault],
+    [state, corrupt, newerVersion, createVault, unlock, lock, addEntry, updateEntry, deleteEntry, changeMasterPassword, exportBlob, importReplace, eraseVault],
   )
 
   return <VaultContext.Provider value={api}>{children}</VaultContext.Provider>

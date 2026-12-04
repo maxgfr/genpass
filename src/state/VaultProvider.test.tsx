@@ -4,7 +4,7 @@ import { IDBFactory } from 'fake-indexeddb'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { parseVaultFile } from '../lib/vaultFormat'
 import { VaultDecryptError } from '../lib/vaultCrypto'
-import { storedVault } from '../test/helpers'
+import { TEST_ITERATIONS, storedVault } from '../test/helpers'
 import { VaultProvider, useVault } from './VaultProvider'
 
 let api: ReturnType<typeof useVault>
@@ -16,7 +16,7 @@ function Probe() {
 
 function renderVault() {
   return render(
-    <VaultProvider>
+    <VaultProvider iterations={TEST_ITERATIONS}>
       <Probe />
     </VaultProvider>,
   )
@@ -44,7 +44,7 @@ describe('VaultProvider', () => {
     expect(raw).not.toContain('Sup3rS3cret!')
     expect(raw).not.toContain('master-pw')
     expect(raw).not.toContain('Email')
-    expect(parseVaultFile(raw).version).toBe(2)
+    expect(parseVaultFile(raw).iterations).toBe(TEST_ITERATIONS)
   })
 
   it('lock drops entries; unlock with the right password restores them', async () => {

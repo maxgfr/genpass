@@ -3,8 +3,11 @@ import { toBase64, type EncryptedVaultFile, type VaultEntry } from '../lib/vault
 import { removeEntry, upsertEntry, vaultReducer, type VaultState } from './vaultReducer'
 
 const file: EncryptedVaultFile = {
-  version: 2,
+  version: 1,
+  kdf: 'PBKDF2-SHA256',
+  iterations: 1000,
   salt: toBase64(new Uint8Array(16)),
+  iv: toBase64(new Uint8Array(12)),
   ciphertext: toBase64(new Uint8Array([1])),
 }
 
@@ -44,7 +47,7 @@ describe('vaultReducer transitions', () => {
   })
 
   it('SAVED updates both entries and encrypted file after a persisted mutation', () => {
-    const newFile = { ...file, ciphertext: toBase64(new Uint8Array(12).fill(3)) }
+    const newFile = { ...file, iv: toBase64(new Uint8Array(12).fill(3)) }
     const state = vaultReducer(
       { status: 'unlocked', file, entries: [] },
       { type: 'SAVED', file: newFile, entries: [entry] },

@@ -1,19 +1,17 @@
-import { describe, expect, it, vi } from 'vitest'
-import { argon2Requests } from '../test/helpers'
+import { describe, expect, it } from 'vitest'
+import { TEST_ITERATIONS } from '../test/helpers'
 import {
-  KDF_COSTS_V2,
-  LABELS,
   VaultDecryptError,
   decryptJson,
   deriveKey,
   encryptJson,
+  generateIv,
   generateSalt,
-  newVaultKey,
   openVault,
   sealVault,
   sealWithKey,
 } from './vaultCrypto'
-import { fromBase64, parseVaultFile, serializeVault, toBase64, type VaultPayload } from './vaultFormat'
+import type { VaultPayload } from './vaultFormat'
 
 const payload: VaultPayload = {
   entries: [
@@ -29,152 +27,80 @@ const payload: VaultPayload = {
   ],
 }
 
-const aad = new TextEncoder().encode('genpass/v2/test')
-
-function flipByte(b64: string, index: number): string {
-  const bytes = fromBase64(b64)
-  const at = index < 0 ? bytes.length + index : index
-  bytes[at] = bytes[at]! ^ 0x01
-  return toBase64(bytes)
-}
-
-describe('key derivation (Argon2id via pqbox)', () => {
-  it('format version 2 fixes the costs at pqbox defaults: 64 MiB, 3 passes, 1 lane', () => {
-    expect(KDF_COSTS_V2).toEqual({ mCost: 65_536, tCost: 3, pCost: 1 })
+describe('key derivation and sizes', () => {
+  it('generates 16-byte salts and 12-byte IVs', () => {
+    expect(generateSalt()).toHaveLength(16)
+    expect(generateIv()).toHaveLength(12)
   })
 
-  it('asks pqbox for a 32-byte key at the version-2 costs', async () => {
-    argon2Requests.length = 0
-    await deriveKey('hunter2', await generateSalt())
-    expect(argon2Requests).toEqual([{ length: 32, ...KDF_COSTS_V2 }])
-  })
-
-  it('the real costs run unmocked: 64 MiB Argon2id gives a 32-byte key', { timeout: 30_000 }, async () => {
-    const pqbox = await vi.importActual<typeof import('pqbox')>('pqbox')
-    const key = pqbox.passwordDeriveKey('hunter2', pqbox.passwordGenerateSalt(), { length: 32, ...KDF_COSTS_V2 })
-    expect(key).toHaveLength(32)
-  })
-
-  it('16-byte random salts', async () => {
-    const a = await generateSalt()
-    const b = await generateSalt()
-    expect(a).toHaveLength(16)
-    expect(Buffer.from(a).equals(Buffer.from(b))).toBe(false)
-  })
-
-  it('is deterministic for the same password and salt; 32-byte keys', async () => {
-    const salt = await generateSalt()
-    const a = await deriveKey('hunter2', salt)
-    const b = await deriveKey('hunter2', salt)
-    expect(a).toHaveLength(32)
-    expect(Buffer.from(a).equals(Buffer.from(b))).toBe(true)
-  })
-
-  it('changes with the password and the salt', async () => {
-    const salt = await generateSalt()
-    const base = Buffer.from(await deriveKey('hunter2', salt))
-    expect(base.equals(Buffer.from(await deriveKey('hunter3', salt)))).toBe(false)
-    expect(base.equals(Buffer.from(await deriveKey('hunter2', await generateSalt())))).toBe(false)
-  })
-
-  it('refuses a salt shorter than 16 bytes', async () => {
-    await expect(deriveKey('pw', new Uint8Array(8))).rejects.toThrow()
+  it('derives a non-extractable AES-GCM key', async () => {
+    const key = await deriveKey('hunter2', generateSalt(), TEST_ITERATIONS)
+    expect(key.extractable).toBe(false)
+    expect(key.algorithm).toMatchObject({ name: 'AES-GCM', length: 256 })
   })
 })
 
-describe('encryptJson / decryptJson (XChaCha20-Poly1305 via pqbox)', () => {
-  it('round-trips JSON with unicode', async () => {
-    const key = await deriveKey('hunter2', await generateSalt())
-    const ciphertext = await encryptJson(key, payload, aad)
-    await expect(decryptJson(key, ciphertext, aad)).resolves.toEqual(payload)
+describe('encryptJson / decryptJson', () => {
+  it('round-trips a payload, including non-ASCII', async () => {
+    const key = await deriveKey('hunter2', generateSalt(), TEST_ITERATIONS)
+    const { iv, ciphertext } = await encryptJson(key, payload)
+    await expect(decryptJson(key, iv, ciphertext)).resolves.toEqual(payload)
   })
 
-  it('uses a fresh nonce on every call', async () => {
-    const key = await deriveKey('hunter2', await generateSalt())
-    const a = await encryptJson(key, payload, aad)
-    const b = await encryptJson(key, payload, aad)
-    expect(Buffer.from(a).equals(Buffer.from(b))).toBe(false)
+  it('uses a fresh IV per call — same payload never encrypts identically', async () => {
+    const key = await deriveKey('hunter2', generateSalt(), TEST_ITERATIONS)
+    const a = await encryptJson(key, payload)
+    const b = await encryptJson(key, payload)
+    expect(Buffer.from(a.iv).equals(Buffer.from(b.iv))).toBe(false)
+    expect(Buffer.from(a.ciphertext).equals(Buffer.from(b.ciphertext))).toBe(false)
   })
 
-  it('never contains the plaintext; pqbox AEAD header with XChaCha20-Poly1305', async () => {
-    const key = await deriveKey('hunter2', await generateSalt())
-    const ciphertext = await encryptJson(key, payload, aad)
-    expect(Buffer.from(ciphertext).toString('latin1')).not.toContain('mail.example.com')
-    // "PQB", format version, AEAD type 0x31, cipher 0x01 (XChaCha20-Poly1305).
-    expect([...ciphertext.slice(0, 3), ...ciphertext.slice(4, 6)]).toEqual([0x50, 0x51, 0x42, 0x31, 0x01])
+  it('rejects a wrong password with VaultDecryptError', async () => {
+    const salt = generateSalt()
+    const right = await deriveKey('hunter2', salt, TEST_ITERATIONS)
+    const wrong = await deriveKey('hunter3', salt, TEST_ITERATIONS)
+    const { iv, ciphertext } = await encryptJson(right, payload)
+    await expect(decryptJson(wrong, iv, ciphertext)).rejects.toBeInstanceOf(VaultDecryptError)
   })
 
-  it('rejects the wrong key with VaultDecryptError', async () => {
-    const salt = await generateSalt()
-    const right = await deriveKey('hunter2', salt)
-    const wrong = await deriveKey('hunter3', salt)
-    const ciphertext = await encryptJson(right, payload, aad)
-    await expect(decryptJson(wrong, ciphertext, aad)).rejects.toBeInstanceOf(VaultDecryptError)
+  it('rejects tampered ciphertext (GCM auth)', async () => {
+    const key = await deriveKey('hunter2', generateSalt(), TEST_ITERATIONS)
+    const { iv, ciphertext } = await encryptJson(key, payload)
+    ciphertext[5]! ^= 0xff
+    await expect(decryptJson(key, iv, ciphertext)).rejects.toBeInstanceOf(VaultDecryptError)
   })
 
-  it('rejects any flipped byte (header, nonce, ciphertext, tag) and truncation', async () => {
-    const key = await deriveKey('hunter2', await generateSalt())
-    const ciphertext = await encryptJson(key, payload, aad)
-    for (const at of [0, 4, 8, 40, ciphertext.length - 1]) {
-      const tampered = ciphertext.slice()
-      tampered[at] = tampered[at]! ^ 0x01
-      await expect(decryptJson(key, tampered, aad)).rejects.toBeInstanceOf(VaultDecryptError)
-    }
-    await expect(decryptJson(key, ciphertext.slice(0, -1), aad)).rejects.toBeInstanceOf(VaultDecryptError)
-  })
-
-  it('a vault ciphertext does not open as a share payload (labels)', async () => {
-    const key = await deriveKey('hunter2', await generateSalt())
-    const ciphertext = await encryptJson(key, payload, LABELS.vault)
-    await expect(decryptJson(key, ciphertext, LABELS.shareKey)).rejects.toBeInstanceOf(VaultDecryptError)
-    await expect(decryptJson(key, ciphertext, LABELS.sharePassphrase)).rejects.toBeInstanceOf(VaultDecryptError)
+  it('keys from different salts cannot decrypt each other', async () => {
+    const keyA = await deriveKey('hunter2', generateSalt(), TEST_ITERATIONS)
+    const keyB = await deriveKey('hunter2', generateSalt(), TEST_ITERATIONS)
+    const { iv, ciphertext } = await encryptJson(keyA, payload)
+    await expect(decryptJson(keyB, iv, ciphertext)).rejects.toBeInstanceOf(VaultDecryptError)
   })
 })
 
 describe('sealVault / openVault (file-level round trip)', () => {
-  it('seals a version-2 file and opens it with the right password', async () => {
-    const file = await sealVault(payload, 'correct horse')
-    expect(Object.keys(file).sort()).toEqual(['ciphertext', 'salt', 'version'])
-    expect(file.version).toBe(2)
-    expect(fromBase64(file.salt)).toHaveLength(16)
-    expect(parseVaultFile(serializeVault(file))).toEqual(file)
+  it('seals with a fresh salt and opens with the same password', async () => {
+    const file = await sealVault(payload, 'correct horse', TEST_ITERATIONS)
+    expect(file.version).toBe(1)
+    expect(file.kdf).toBe('PBKDF2-SHA256')
+    expect(file.iterations).toBe(TEST_ITERATIONS)
     const opened = await openVault(file, 'correct horse')
     expect(opened.payload).toEqual(payload)
-    expect(opened.key.salt).toBe(file.salt)
   })
 
-  it('rejects the wrong password', async () => {
-    const file = await sealVault(payload, 'correct horse')
+  it('openVault rejects the wrong password', async () => {
+    const file = await sealVault(payload, 'correct horse', TEST_ITERATIONS)
     await expect(openVault(file, 'wrong horse')).rejects.toBeInstanceOf(VaultDecryptError)
   })
 
-  it('rejects a tampered ciphertext or salt', async () => {
-    const file = await sealVault(payload, 'pw')
-    for (const at of [10, 30, -1]) {
-      await expect(openVault({ ...file, ciphertext: flipByte(file.ciphertext, at) }, 'pw')).rejects.toBeInstanceOf(
-        VaultDecryptError,
-      )
-    }
-    await expect(openVault({ ...file, salt: flipByte(file.salt, 0) }, 'pw')).rejects.toBeInstanceOf(
-      VaultDecryptError,
-    )
-  })
-
-  it('sealWithKey reuses key and salt for cheap mutations, with a fresh nonce', async () => {
-    const file = await sealVault(payload, 'pw')
+  it('sealWithKey reuses key and salt for cheap mutations', async () => {
+    const file = await sealVault(payload, 'pw', TEST_ITERATIONS)
     const { key } = await openVault(file, 'pw')
     const next: VaultPayload = { entries: [] }
-    const resealed = await sealWithKey(key, next)
+    const resealed = await sealWithKey(key, file, next)
     expect(resealed.salt).toBe(file.salt)
-    expect(resealed.ciphertext).not.toBe(file.ciphertext)
+    expect(resealed.iv).not.toBe(file.iv) // fresh IV even when reusing the key
     const reopened = await openVault(resealed, 'pw')
     expect(reopened.payload).toEqual(next)
-  })
-
-  it('newVaultKey draws a new salt every time', async () => {
-    const a = await newVaultKey('pw')
-    const b = await newVaultKey('pw')
-    expect(a.salt).not.toBe(b.salt)
-    expect(Buffer.from(a.key).equals(Buffer.from(b.key))).toBe(false)
   })
 })

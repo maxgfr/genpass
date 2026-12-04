@@ -1,7 +1,7 @@
 import { useRef, useState, type FormEvent } from 'react'
 import { downloadBlob } from '../../lib/download'
 import { VaultDecryptError } from '../../lib/vaultCrypto'
-import { VaultFormatError } from '../../lib/vaultFormat'
+import { VaultFormatError, VaultVersionError } from '../../lib/vaultFormat'
 import { useToasts } from '../../state/useToasts'
 import { useVault } from '../../state/VaultProvider'
 import { Button } from '../ui/Button'
@@ -60,7 +60,9 @@ export function VaultToolbarExtras() {
       setImportPassword('')
       toast('Vault imported')
     } catch (err) {
-      if (err instanceof VaultFormatError) setImportError('This file is not a genpass vault export.')
+      if (err instanceof VaultVersionError)
+        setImportError('This file was exported by a newer version of genpass, which this version cannot read yet.')
+      else if (err instanceof VaultFormatError) setImportError('This file is not a genpass vault export.')
       else if (err instanceof VaultDecryptError)
         setImportError('Wrong master password for this file, or the file is corrupted.')
       else setImportError('Could not import the file.')

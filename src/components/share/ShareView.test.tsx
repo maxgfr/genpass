@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createShareFragment, openShare, parseShareFragment } from '../../lib/share'
 import { SettingsProvider } from '../../state/SettingsProvider'
 import { ToastProvider } from '../../state/useToasts'
+import { TEST_ITERATIONS } from '../../test/helpers'
 import { ShareOpenDialog } from './ShareOpenDialog'
 import { ShareView } from './ShareView'
 
@@ -148,7 +149,7 @@ describe('ShareOpenDialog', () => {
 
   it('requires the passphrase, rejects a wrong one, accepts the right one', async () => {
     const user = userEvent.setup()
-    const fragment = await createShareFragment({ secret: 'hidden' }, 'sesame')
+    const fragment = await createShareFragment({ secret: 'hidden' }, 'sesame', TEST_ITERATIONS)
     const parsed = parseShareFragment(fragment)!
     render(
       <ToastProvider>
@@ -183,6 +184,7 @@ describe('ShareOpenDialog', () => {
     const fragment = await createShareFragment(
       { secret: 'gone-secret', exp: Date.now() - 1000 },
       'open sesame',
+      TEST_ITERATIONS,
     )
     const parsed = parseShareFragment(fragment)!
     render(

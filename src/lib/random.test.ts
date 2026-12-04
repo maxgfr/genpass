@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { stubRandomSequence } from '../test/helpers'
-import { randomInt, secureShuffle } from './random'
+import { randomBytes, randomInt, secureShuffle } from './random'
 
 describe('randomInt', () => {
   it('stays in [0, max) across many draws', () => {
@@ -76,5 +76,15 @@ describe('secureShuffle', () => {
     // P(first stays) = 1/3; 600 runs should never look degenerate.
     expect(firstStaysPut).toBeGreaterThan(100)
     expect(firstStaysPut).toBeLessThan(300)
+  })
+})
+
+describe('randomBytes', () => {
+  it('returns n cryptographically random bytes', () => {
+    const a = randomBytes(16)
+    const b = randomBytes(16)
+    expect(a).toBeInstanceOf(Uint8Array)
+    expect(a).toHaveLength(16)
+    expect(Buffer.from(a).equals(Buffer.from(b))).toBe(false)
   })
 })

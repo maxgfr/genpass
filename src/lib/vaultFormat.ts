@@ -16,14 +16,12 @@ export interface VaultPayload {
   entries: VaultEntry[]
 }
 
-/** Format version 2: a 16-byte Argon2id salt and the pqbox AEAD output. The
- *  Argon2id costs are fixed by the format version (see vaultCrypto.ts), not
- *  stored per file, so a file cannot ask for weaker or larger costs. */
 export interface EncryptedVaultFile {
-  version: 2
-  /** 16-byte salt, base64. */
+  version: 1
+  kdf: 'PBKDF2-SHA256'
+  iterations: number
   salt: string
-  /** pqbox AEAD output (header, XChaCha20-Poly1305 nonce, ciphertext and tag), base64. */
+  iv: string
   ciphertext: string
 }
 
@@ -31,6 +29,18 @@ export class VaultFormatError extends Error {
   constructor(message: string) {
     super(message)
     this.name = 'VaultFormatError'
+  }
+}
+
+/** The data is a vault, but in a format version this build cannot read — one
+ *  written by a newer genpass. It is not corrupt: it must be kept untouched,
+ *  never presented as something to erase. */
+export class VaultVersionError extends VaultFormatError {
+  readonly version: number
+  constructor(version: number) {
+    super(`Vault format version ${version} is newer than this version of genpass can read.`)
+    this.name = 'VaultVersionError'
+    this.version = version
   }
 }
 
@@ -66,18 +76,25 @@ export function parseVaultFile(json: string): EncryptedVaultFile {
     throw new VaultFormatError('Vault file must be a JSON object.')
   }
   const obj = raw as Record<string, unknown>
-  if (obj.version !== 2) throw new VaultFormatError(`Unsupported vault version: ${String(obj.version)}`)
-  for (const field of ['salt', 'ciphertext'] as const) {
+  if (typeof obj.version === 'number' && Number.isInteger(obj.version) && obj.version > 1) {
+    throw new VaultVersionError(obj.version)
+  }
+  if (obj.version !== 1) throw new VaultFormatError(`Unsupported vault version: ${String(obj.version)}`)
+  if (obj.kdf !== 'PBKDF2-SHA256') throw new VaultFormatError(`Unsupported KDF: ${String(obj.kdf)}`)
+  if (typeof obj.iterations !== 'number' || !Number.isInteger(obj.iterations) || obj.iterations < 1) {
+    throw new VaultFormatError('Invalid iterations.')
+  }
+  for (const field of ['salt', 'iv', 'ciphertext'] as const) {
     if (typeof obj[field] !== 'string' || obj[field].length === 0) {
       throw new VaultFormatError(`Missing or invalid field: ${field}`)
     }
   }
-  let salt: Uint8Array
-  try {
-    salt = fromBase64(obj.salt as string)
-  } catch {
-    salt = new Uint8Array()
+  return {
+    version: 1,
+    kdf: 'PBKDF2-SHA256',
+    iterations: obj.iterations,
+    salt: obj.salt as string,
+    iv: obj.iv as string,
+    ciphertext: obj.ciphertext as string,
   }
-  if (salt.length !== 16) throw new VaultFormatError('Invalid salt.')
-  return { version: 2, salt: obj.salt as string, ciphertext: obj.ciphertext as string }
 }

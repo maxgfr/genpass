@@ -1,11 +1,7 @@
-import type { PasswordDeriveKeyOptions } from 'pqbox'
 import { vi } from 'vitest'
 
-/** Production derives keys with Argon2id at 64 MiB, t=3; tests run it at 1 MiB, t=1 (see setup.ts). */
-export const TEST_COSTS = Object.freeze({ mCost: 1024, tCost: 1, pCost: 1 })
-
-/** The options the app passed to pqbox's passwordDeriveKey, in order (filled by setup.ts). */
-export const argon2Requests: PasswordDeriveKeyOptions[] = []
+/** Production uses 1M PBKDF2 iterations; tests use 1k to stay fast. */
+export const TEST_ITERATIONS = 1_000
 
 /** Minimal in-memory Storage for vaultStorage/settings tests. */
 export function memoryStorage(): Storage {
