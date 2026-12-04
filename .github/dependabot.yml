@@ -19,6 +19,11 @@ updates:
         patterns:
           - vite
           - "@vitejs/plugin-react"
+    ignore:
+      # @types/node tracks the Node major CI runs on (node-version in
+      # .github/workflows/deploy.yml); bump both together by hand.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: github-actions
     directory: /
     schedule:
