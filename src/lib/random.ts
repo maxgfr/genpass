@@ -1,4 +1,7 @@
-// The only module allowed to touch crypto.getRandomValues.
+// The only module allowed to touch crypto.getRandomValues: the browser's
+// OS-backed CSPRNG, used for password, passphrase and PIN generation. pqbox's
+// JS API has no general random-integer source (only fixed-size keys and salts,
+// which come from pqbox directly), so this stays on the platform CSPRNG.
 // Uniformity matters here: a modulo over a 32-bit draw silently biases low
 // values, which for a password generator is a real (if small) entropy loss.
 
@@ -36,11 +39,4 @@ export function secureShuffle<T>(items: readonly T[]): T[] {
     ;[out[i], out[j]] = [out[j]!, out[i]!]
   }
   return out
-}
-
-/** n cryptographically random bytes (salts, IVs). */
-export function randomBytes(n: number): Uint8Array {
-  const bytes = new Uint8Array(n)
-  crypto.getRandomValues(bytes)
-  return bytes
 }

@@ -5,7 +5,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { SettingsProvider } from '../../state/SettingsProvider'
 import { ToastProvider } from '../../state/useToasts'
 import { VaultProvider } from '../../state/VaultProvider'
-import { TEST_ITERATIONS } from '../../test/helpers'
 import { SaveEntryDialog } from './SaveEntryDialog'
 import { VaultView } from './VaultView'
 
@@ -16,7 +15,7 @@ function renderAll(password: string | null, onClose = vi.fn()) {
     onClose,
     ...render(
       <SettingsProvider>
-        <VaultProvider iterations={TEST_ITERATIONS}>
+        <VaultProvider>
           <ToastProvider>
             <VaultView />
             <SaveEntryDialog password={password} onClose={onClose} />

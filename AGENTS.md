@@ -5,6 +5,14 @@ Offline password generator and encrypted vault (React + Vite, deployed to GitHub
 `node scripts/check-wordlist.mjs`, `npm run lint`, `npm run typecheck`, `npm test` and
 `npm run build`.
 
+## Cryptography
+
+All of it goes through [pqbox](https://github.com/maxgfr/pqbox) (`src/lib/vaultCrypto.ts`,
+`src/lib/share.ts`): Argon2id for keys from passwords, XChaCha20-Poly1305 for the vault and share
+links, pqbox keys and salts. No `crypto.subtle`, no hand-written primitive; `crypto.getRandomValues`
+only in `src/lib/random.ts` (unbiased password generation). pqbox is WebAssembly: it stays behind a
+dynamic `import()`, and the CSP keeps `'wasm-unsafe-eval'`.
+
 ## Verifying a change
 
 - **Don't verify with `npm run dev`**: under React StrictMode's double-effect invocation the app

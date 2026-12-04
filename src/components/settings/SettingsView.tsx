@@ -7,32 +7,26 @@ import { Dialog } from '../ui/Dialog'
 import { InlineWarning } from '../ui/InlineWarning'
 import { Segmented } from '../ui/Segmented'
 import { Select } from '../ui/Select'
-import { TextInput } from '../ui/TextInput'
 import { CharacterOptions } from '../generator/CharacterOptions'
 import { PassphraseOptions } from '../generator/PassphraseOptions'
 import { PinOptions } from '../generator/PinOptions'
-
-/** What the user must type to erase the vault: a checkbox is one stray click. */
-const ERASE_CONFIRMATION = 'erase'
 
 export function SettingsView() {
   const { settings, update, unsaved } = useSettings()
   const vault = useVault()
   const { toast } = useToasts()
   const [erasing, setErasing] = useState(false)
-  const [confirmation, setConfirmation] = useState('')
-  const acknowledged = confirmation.trim().toLowerCase() === ERASE_CONFIRMATION
+  const [acknowledged, setAcknowledged] = useState(false)
 
   const entryCount = vault.state.status === 'unlocked' ? vault.state.entries.length : null
-  const nothingToErase = (vault.state.status === 'uninitialized' || vault.state.status === 'loading') && !vault.corrupt && vault.newerVersion === null
+  const nothingToErase = (vault.state.status === 'uninitialized' || vault.state.status === 'loading') && !vault.corrupt
 
   const closeErase = () => {
     setErasing(false)
-    setConfirmation('')
+    setAcknowledged(false)
   }
 
   const confirmErase = async () => {
-    if (!acknowledged) return
     closeErase()
     try {
       await vault.eraseVault()
@@ -138,10 +132,10 @@ export function SettingsView() {
         <p className="vault__locked-hint">
           Everything happens in your browser. Generated passwords never leave this device; the app
           makes no network requests and works fully offline. The vault is stored locally, encrypted
-          with AES-256-GCM using a key derived from your master password (PBKDF2, 1,000,000
-          iterations). Nobody — including this site — can read it without that password, and there
-          is no recovery if you forget it. Settings on this page are stored unencrypted; passwords
-          never are.
+          with XChaCha20-Poly1305 under a key derived from your master password with Argon2id (64
+          MiB, 3 passes), both via pqbox. Without that password the only way in is guessing it, so
+          choose a strong one; there is no recovery if you forget it. Settings on this page are
+          stored unencrypted; passwords never are.
         </p>
       </section>
 
@@ -173,20 +167,14 @@ export function SettingsView() {
                 : ' and every password saved in it'}
               . There is no undo and nothing can be recovered afterwards.
             </InlineWarning>
-            {vault.newerVersion !== null && (
-              <InlineWarning>
-                The stored vault was saved by a newer version of genpass. It is not damaged: an
-                upcoming update will open it again. Erasing it now deletes those passwords for good.
-              </InlineWarning>
-            )}
-            <TextInput
-              label={`Type "${ERASE_CONFIRMATION}" to confirm`}
-              value={confirmation}
-              onChange={(e) => setConfirmation(e.target.value)}
-              autoComplete="off"
-              autoCapitalize="off"
-              spellCheck={false}
-            />
+            <label className="vault-form__ack">
+              <input
+                type="checkbox"
+                checked={acknowledged}
+                onChange={(e) => setAcknowledged(e.target.checked)}
+              />
+              I understand every saved password will be permanently deleted.
+            </label>
             <div className="dialog__actions">
               <Button onClick={closeErase}>Cancel</Button>
               <Button type="submit" variant="danger" disabled={!acknowledged}>

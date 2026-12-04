@@ -32,7 +32,7 @@ Trustworthy, precise, calm. The interface speaks plainly about security (exact e
 
 ## Design Principles
 
-- Trust through transparency: show the real numbers (entropy bits, iteration counts) and state limits honestly (clipboard clearing is best-effort, a forgotten master password is unrecoverable, a watermark can be cropped out).
+- Trust through transparency: show the real numbers (entropy bits, key-derivation costs) and state limits honestly (clipboard clearing is best-effort, a forgotten master password is unrecoverable, a watermark can be cropped out).
 - The tool disappears into the task: generate in one click, copy in one click, save in two.
 - Security state is first-class UI: locked vs. unlocked is always visible, never ambiguous.
 - Familiar affordances only: standard toggles, sliders, tabs, and dialogs — no invented controls.

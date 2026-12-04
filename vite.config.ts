@@ -10,7 +10,10 @@ import { VitePWA } from 'vite-plugin-pwa'
 // websockets for HMR, while the deployed app must allow neither.
 const CSP = [
   "default-src 'none'",
-  "script-src 'self'",
+  // 'wasm-unsafe-eval' lets the page compile WebAssembly, and nothing else (no
+  // eval, no new Function): pqbox, which does all of the vault and share-link
+  // cryptography, is Rust compiled to WebAssembly and embedded in its bundle.
+  "script-src 'self' 'wasm-unsafe-eval'",
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data:",
   "font-src 'self'",
@@ -21,8 +24,8 @@ const CSP = [
   // external host is reachable, and connect-src 'self' still stops anything
   // inside that worker from calling out. child-src repeats it for Safari < 15.5,
   // which ignores worker-src. Note what is deliberately NOT here: no
-  // 'unsafe-eval' (we import heic-to/csp, which has no `new Function`), and no
-  // 'wasm-unsafe-eval' (heic-to is an asm.js build of libheif, not WASM).
+  // 'unsafe-eval' (we import heic-to/csp, which has no `new Function`; heic-to
+  // is an asm.js build of libheif, not WASM).
   "worker-src 'self' blob:",
   "child-src 'self' blob:",
   "connect-src 'self'",

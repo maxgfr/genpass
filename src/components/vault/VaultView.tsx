@@ -19,16 +19,6 @@ export function VaultView({ onShare }: VaultViewProps = {}) {
   const vault = useVault()
   const [adding, setAdding] = useState(false)
 
-  if (vault.newerVersion !== null) {
-    return (
-      <InlineWarning>
-        Your vault was saved by a newer version of genpass, which this version cannot open yet. It
-        has been kept exactly as it is — do not erase it. Your passwords are still in it, and an
-        upcoming update of genpass will open it again.
-      </InlineWarning>
-    )
-  }
-
   if (vault.corrupt) {
     return (
       <InlineWarning danger>

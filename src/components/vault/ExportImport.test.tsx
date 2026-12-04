@@ -5,7 +5,6 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { SettingsProvider } from '../../state/SettingsProvider'
 import { ToastProvider } from '../../state/useToasts'
 import { VaultProvider, useVault } from '../../state/VaultProvider'
-import { TEST_ITERATIONS } from '../../test/helpers'
 import { VaultView } from './VaultView'
 
 let api: ReturnType<typeof useVault>
@@ -18,7 +17,7 @@ function Probe() {
 function renderVault() {
   return render(
     <SettingsProvider>
-      <VaultProvider iterations={TEST_ITERATIONS}>
+      <VaultProvider>
         <ToastProvider>
           <VaultView />
           <Probe />

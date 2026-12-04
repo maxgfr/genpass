@@ -4,11 +4,11 @@ import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { SETTINGS_STORAGE_KEY } from '../../lib/settings'
 import { sealVault } from '../../lib/vaultCrypto'
-import { VAULT_STORAGE_KEY, saveVaultFile } from '../../lib/vaultStorage'
+import { saveVaultFile } from '../../lib/vaultStorage'
 import { SettingsProvider } from '../../state/SettingsProvider'
 import { ToastProvider } from '../../state/useToasts'
 import { VaultProvider } from '../../state/VaultProvider'
-import { TEST_ITERATIONS, storedVault } from '../../test/helpers'
+import { storedVault } from '../../test/helpers'
 import { GeneratorView } from '../generator/GeneratorView'
 import { SettingsView } from './SettingsView'
 
@@ -17,7 +17,7 @@ beforeEach(() => localStorage.clear())
 function renderSettings() {
   return render(
     <SettingsProvider>
-      <VaultProvider iterations={TEST_ITERATIONS}>
+      <VaultProvider>
         <ToastProvider>
           <SettingsView />
         </ToastProvider>
@@ -118,9 +118,9 @@ describe('SettingsView', () => {
     await waitFor(() => expect(trigger.disabled).toBe(true))
   })
 
-  it('erases the stored vault only after the confirmation word is typed', async () => {
+  it('erases the stored vault after explicit acknowledgment', async () => {
     const user = userEvent.setup()
-    const file = await sealVault({ entries: [] }, 'a-master-pw', TEST_ITERATIONS)
+    const file = await sealVault({ entries: [] }, 'a-master-pw')
     await saveVaultFile(file)
     renderSettings()
 
@@ -131,30 +131,10 @@ describe('SettingsView', () => {
     const dialog = within(screen.getByRole('dialog'))
     const confirm = dialog.getByRole('button', { name: /erase vault forever/i }) as HTMLButtonElement
     expect(confirm.disabled).toBe(true)
-    const input = dialog.getByLabelText(/type "erase" to confirm/i)
-    await user.type(input, 'eras')
-    expect(confirm.disabled).toBe(true)
-    await user.type(input, 'e')
-    expect(confirm.disabled).toBe(false)
+    await user.click(dialog.getByRole('checkbox'))
     await user.click(confirm)
 
     expect(await screen.findByText(/vault erased/i)).toBeTruthy()
     expect(await storedVault()).toBeNull()
-  })
-
-  it('keeps a vault from a newer genpass, and erasing it still needs the typed word', async () => {
-    const user = userEvent.setup()
-    const v2 = JSON.stringify({ version: 2, salt: 'AAAAAAAAAAAAAAAAAAAAAA==', ciphertext: 'AQIDBA==' })
-    localStorage.setItem(VAULT_STORAGE_KEY, v2)
-    renderSettings()
-
-    const trigger = (await screen.findByRole('button', { name: 'Erase vault…' })) as HTMLButtonElement
-    await waitFor(() => expect(trigger.disabled).toBe(false))
-    await user.click(trigger)
-    const dialog = within(screen.getByRole('dialog'))
-    expect(dialog.getByText(/saved by a newer version of genpass/i)).toBeTruthy()
-    expect((dialog.getByRole('button', { name: /erase vault forever/i }) as HTMLButtonElement).disabled).toBe(true)
-    await user.click(dialog.getByRole('button', { name: /cancel/i }))
-    expect(await storedVault()).toBe(v2)
   })
 })

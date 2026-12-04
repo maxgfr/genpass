@@ -5,8 +5,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { SettingsProvider } from '../../state/SettingsProvider'
 import { ToastProvider } from '../../state/useToasts'
 import { VaultProvider } from '../../state/VaultProvider'
-import { VAULT_STORAGE_KEY } from '../../lib/vaultStorage'
-import { TEST_ITERATIONS, storedVault } from '../../test/helpers'
 import { VaultView } from './VaultView'
 
 const writeText = vi.fn<(t: string) => Promise<void>>()
@@ -25,7 +23,7 @@ function setupUser() {
 function renderVault() {
   return render(
     <SettingsProvider>
-      <VaultProvider iterations={TEST_ITERATIONS}>
+      <VaultProvider>
         <ToastProvider>
           <VaultView />
         </ToastProvider>
@@ -128,15 +126,5 @@ describe('VaultView', () => {
     await user.type(screen.getByLabelText(/^master password$/i), 'a-long-master-pw')
     await user.click(screen.getByRole('button', { name: /unlock/i }))
     await screen.findByText(/your vault is empty/i)
-  })
-
-  it('leaves a vault from a newer genpass untouched and does not call it damaged', async () => {
-    const v2 = JSON.stringify({ version: 2, salt: 'AAAAAAAAAAAAAAAAAAAAAA==', ciphertext: 'AQIDBA==' })
-    localStorage.setItem(VAULT_STORAGE_KEY, v2)
-    renderVault()
-    expect(await screen.findByText(/saved by a newer version of genpass/i)).toBeTruthy()
-    expect(screen.queryByText(/could not be read/i)).toBeNull()
-    expect(screen.queryByText(/create your vault/i)).toBeNull()
-    expect(await storedVault()).toBe(v2)
   })
 })
