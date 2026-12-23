@@ -1,7 +1,7 @@
 # genpass
 
-Offline password generator and encrypted vault (React + Vite, deployed to GitHub Pages under
-`/genpass/`). See `README.md` for features and the development commands; CI runs
+Offline password generator and encrypted vault (React + Vite, deployed to GitHub Pages at
+`genpass.maxgfr.fr`). See `README.md` for features and the development commands; CI runs
 `node scripts/check-wordlist.mjs`, `npm run lint`, `npm run typecheck`, `npm test`,
 `npm run build` and `npm run test:e2e`.
 
@@ -18,8 +18,7 @@ dynamic `import()`, and the CSP keeps `'wasm-unsafe-eval'`.
 - **Don't verify with `npm run dev`**: under React StrictMode's double-effect invocation the app
   crashes on load (`Invalid vault transition: INITIALIZED while uninitialized` from
   `VaultProvider`'s init effect) and renders a blank page. Pre-existing, dev-only.
-- Use the production build: `npm run build && npm run preview` → http://localhost:4173/genpass/
-  (the `/genpass/` base path matters).
+- Use the production build: `npm run build && npm run preview` → http://localhost:4173/.
 - Browser tests are in `e2e/*.e2e.ts` and run on that build: `npm run test:e2e`. Not `.spec.ts` or
   `.test.ts`, which vitest would pick up.
 - Selectors: tabs are `role=tab` (e.g. "Share & QR"); the share mode toggle is `role=radio`

@@ -2,7 +2,7 @@
 
 **Offline password generator and encrypted vault — everything happens, and stays, on your device.**
 
-Live app: **https://maxgfr.github.io/genpass/**
+Live app: **https://genpass.maxgfr.fr/**
 
 genpass generates cryptographically strong passwords and passphrases, optionally stores them in a
 vault encrypted with a master password, and can share a secret through an encrypted link or a QR
@@ -73,12 +73,13 @@ that works fully offline once loaded (installable as a PWA).
   its derived key is held as bytes in the page's memory (wiped on lock); an unlocked vault is
   readable by anyone with access to your unlocked device/session (that is the threat model of any
   password manager while open); clipboard auto-clear is best-effort (browsers block clipboard
-  writes from unfocused tabs); browser storage is per-origin and every `maxgfr.github.io` app
-  shares this one, so the preferences sit under `genpass.*` in `localStorage`, the vault in its
-  own IndexedDB database (a full `localStorage` cannot stop it saving; when the browser refused that
-  database for a while and two different copies ended up stored, both are kept and you pick which
-  one to use), the offline caches under
-  `genpass-*` — and the vault blob is encrypted, since the other sites can read it.
+  writes from unfocused tabs); browser storage is per-origin. genpass has an origin of its own, but every
+  app of its old address, `maxgfr.github.io`, shares one: so the preferences sit under `genpass.*`
+  in `localStorage`, the vault in its own IndexedDB database (a full `localStorage` cannot stop it
+  saving; when the browser refused that database for a while and two different copies ended up
+  stored, both are kept and you pick which one to use), the offline caches under `genpass-*` — and
+  the vault blob is encrypted, since the other sites there can read it. What was stored at the old
+  address stays there until you copy it with [this page](https://genpass.maxgfr.fr/move.html).
 - **Supply chain:** five runtime dependencies beyond React. `pqbox` (MIT) for every cryptographic
   operation, loaded by dynamic `import()` the first time the vault or a share link needs it
   (~780 KB with its embedded WebAssembly, precached for offline use), so the generator never runs
@@ -120,7 +121,7 @@ npm test           # vitest: crypto round-trips, bias properties, UI flows
 npm run typecheck  # tsc
 npm run lint       # oxlint (no-console enforced)
 npm run build      # production build + PWA
-npm run preview    # serve the build at /genpass/
+npm run preview    # serve the build
 npm run test:e2e   # Playwright on the build (once: npx playwright install chromium)
 ```
 

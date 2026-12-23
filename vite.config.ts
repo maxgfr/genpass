@@ -68,7 +68,7 @@ function pdfjsFontsPlugin() {
 }
 
 export default defineConfig({
-  base: '/genpass/',
+  base: '/',
   plugins: [
     react(),
     cspPlugin(),
@@ -79,8 +79,8 @@ export default defineConfig({
         name: 'genpass',
         short_name: 'genpass',
         description: 'Offline password generator and encrypted vault. Everything stays on your device.',
-        start_url: '/genpass/',
-        scope: '/genpass/',
+        start_url: '/',
+        scope: '/',
         display: 'standalone',
         theme_color: '#ffffff',
         background_color: '#ffffff',
@@ -104,8 +104,18 @@ export default defineConfig({
         // pdf-lib, which stays precached, so the feature itself keeps working
         // offline — it is only the picture of the page that needs one online
         // use. The worker alone is over the 2 MiB cap anyway.
-        globIgnores: ['**/heic-decoder-*.js', '**/pdf-renderer-*.js', '**/pdf.worker*.js', '**/pdf.worker*.mjs'],
-        // Cache Storage is shared by every maxgfr.github.io app: names carry the app's.
+        //
+        // move.html brings over the data of the old address: a page of its own,
+        // neither kept by the worker nor answered with the app.
+        globIgnores: [
+          '**/heic-decoder-*.js',
+          '**/pdf-renderer-*.js',
+          '**/pdf.worker*.js',
+          '**/pdf.worker*.mjs',
+          '**/move.html',
+        ],
+        navigateFallbackDenylist: [/^\/move\.html/],
+        // Every maxgfr.github.io app shares the Cache Storage of the old address: names carry the app's.
         runtimeCaching: [
           {
             urlPattern: /heic-decoder-.*\.js$/,

@@ -1,7 +1,8 @@
 import { parseVaultFile, serializeVault, type EncryptedVaultFile } from './vaultFormat'
 
-// Every maxgfr.github.io app shares one origin, so one localStorage quota:
-// another site filling it must not stop the vault from saving. The vault lives
+// localStorage has one small quota per origin (every maxgfr.github.io app shared
+// it at the old address): a full one must not stop the vault from saving, and
+// /move.html copies the vault here under the same names. The vault lives
 // in its own IndexedDB database; localStorage is only where earlier versions
 // kept it (moved on first load, then removed) and the fallback when IndexedDB
 // is unavailable. Both can hold a vault when IndexedDB was refused for a while:

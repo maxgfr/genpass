@@ -145,7 +145,7 @@ export function saveSettings(settings: Settings, storage?: Storage): boolean {
     (storage ?? globalThis.localStorage).setItem(SETTINGS_STORAGE_KEY, JSON.stringify(settings))
     return true
   } catch {
-    // Storage full (it is shared by every maxgfr.github.io app) or blocked.
+    // Storage full or blocked.
     return false
   }
 }

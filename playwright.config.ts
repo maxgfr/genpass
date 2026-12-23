@@ -1,6 +1,6 @@
 import { defineConfig, devices } from '@playwright/test'
 
-const BASE = 'http://localhost:4173/genpass/'
+const BASE = 'http://localhost:4173/'
 
 /** Runs on the production build (`npm run build` first): the dev server has no CSP and no PDF fonts. */
 export default defineConfig({

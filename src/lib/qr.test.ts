@@ -35,7 +35,7 @@ describe('qrMatrix', () => {
 
   it('grows for longer payloads', () => {
     const short = qrMatrix('a')
-    const long = qrMatrix('https://maxgfr.github.io/genpass/#s='.padEnd(300, 'x'))
+    const long = qrMatrix('https://genpass.maxgfr.fr/#s='.padEnd(300, 'x'))
     expect(long.size).toBeGreaterThan(short.size)
   })
 })
