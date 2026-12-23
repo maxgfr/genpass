@@ -39,6 +39,13 @@ describe('AppShell', () => {
     }
   })
 
+  it('links to the about page without leaving the app', () => {
+    render(<Harness />)
+    const link = screen.getByRole('link', { name: 'About genpass' })
+    expect(link.getAttribute('href')).toBe('about/')
+    expect(link.getAttribute('target')).toBe('_blank')
+  })
+
   it('supports arrow-key navigation with wrap-around and roving focus', async () => {
     const user = userEvent.setup()
     render(<Harness />)

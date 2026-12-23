@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>genpass : générateur de mots de passe hors ligne</title>
+<meta name="description" content="Comment genpass crée un mot de passe, où se trouve le coffre, ce que contient un lien de partage et ce qui se passe si vous oubliez le mot de passe maître.">
+<link rel="canonical" href="https://genpass.maxgfr.fr/about/fr/">
+<link rel="alternate" hreflang="en" href="https://genpass.maxgfr.fr/about/">
+<link rel="alternate" hreflang="fr" href="https://genpass.maxgfr.fr/about/fr/">
+<link rel="alternate" hreflang="x-default" href="https://genpass.maxgfr.fr/about/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="genpass">
+<meta property="og:title" content="genpass : générateur de mots de passe hors ligne">
+<meta property="og:description" content="Comment genpass crée un mot de passe, où se trouve le coffre, ce que contient un lien de partage et ce qui se passe si vous oubliez le mot de passe maître.">
+<meta property="og:url" content="https://genpass.maxgfr.fr/about/fr/">
+<meta property="og:image" content="https://genpass.maxgfr.fr/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:locale" content="fr_FR">
+<meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"WebApplication","name":"genpass","url":"https://genpass.maxgfr.fr/","description":"Comment genpass crée un mot de passe, où se trouve le coffre, ce que contient un lien de partage et ce qui se passe si vous oubliez le mot de passe maître.","image":"https://genpass.maxgfr.fr/og.png","applicationCategory":"SecurityApplication","operatingSystem":"Any","inLanguage":["en"],"isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"EUR"},"sameAs":"https://github.com/maxgfr/genpass","author":{"@type":"Person","name":"Maxime Golfier","url":"https://maxgfr.fr/"}}</script>
+<link rel="icon" href="../../favicon.svg">
+<style>
+:root{color-scheme:light dark;--accent:#227a3e;--bg:#fff;--fg:#17181c;--soft:#5a5d66;--line:#e3e4e8}
+@media (prefers-color-scheme:dark){:root{--accent:color-mix(in oklab,#227a3e 45%,#fff);--bg:#121317;--fg:#eceded;--soft:#a5a8b1;--line:#2b2d34}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:1.0625rem/1.6 system-ui,sans-serif}
+main,header,footer{max-width:42rem;margin:0 auto;padding:0 1.25rem}header{display:flex;align-items:center;gap:.75rem;padding-top:2rem}
+header img{width:2.5rem;height:2.5rem;border-radius:.5rem}header a.name{color:inherit;font-weight:600;text-decoration:none}header a.lang{margin-left:auto}
+h1{font-size:clamp(1.75rem,1.3rem + 2vw,2.5rem);line-height:1.15;letter-spacing:-.02em;margin:2.5rem 0 1rem;text-wrap:balance}
+h2{font-size:1.25rem;line-height:1.3;margin:2.5rem 0 .5rem}h3{font-size:1.0625rem;margin:1.25rem 0 .25rem}p{margin:.5rem 0;text-wrap:pretty}ul{padding-left:1.25rem}li{margin:.25rem 0}
+a{color:var(--accent);text-underline-offset:.2em}a:focus-visible{outline:3px solid var(--accent);outline-offset:3px;border-radius:.25rem}
+a.open{display:inline-block;margin:1.25rem 0;padding:.75rem 1.25rem;border-radius:.625rem;background:var(--accent);color:var(--bg);font-weight:600;text-decoration:none}
+footer{margin-top:3rem;padding-top:1.25rem;padding-bottom:3rem;border-top:1px solid var(--line);color:var(--soft)}
+</style>
+</head>
+<body>
+<header><img src="../../favicon.svg" alt="" width="40" height="40"><a class="name" href="../../">genpass</a><a class="lang" hreflang="en" lang="en" href="../">In English</a></header>
+<main>
+<h1>Un générateur de mots de passe sans serveur derrière</h1>
+<p>genpass crée des mots de passe, des phrases de passe et des codes PIN dans votre navigateur. Si vous voulez les garder, il les range dans un coffre chiffré par un mot de passe maître, sur le même appareil.</p>
+<p>Il n&#x27;y a pas de compte à créer, et l&#x27;application n&#x27;a aucun serveur qui pourrait recevoir vos mots de passe.</p>
+<p><a class="open" href="../../">Ouvrir genpass</a></p>
+<h2>Pour qui</h2>
+<p>Pour toute personne qui a besoin d&#x27;un bon mot de passe maintenant, sur ordinateur ou sur téléphone, sans le confier à un service en ligne. L&#x27;outil convient à un petit nombre de secrets qu&#x27;on garde sous la main. Il ne remplit pas les formulaires et ne synchronise pas vos appareils : il ne remplacera pas un gestionnaire utilisé sur cinq machines.</p>
+<h2>Comment ça se passe</h2>
+<p>À l&#x27;ouverture de la page, un mot de passe est déjà prêt. Choisissez la longueur, de 8 à 64 caractères, et les types de caractères. Vous pouvez écarter ceux qui se ressemblent, comme 0 et O, ou en créer dix d&#x27;un coup. La jauge affiche la force réelle du tirage, en bits, et indique la vitesse d&#x27;attaque prise comme hypothèse.</p>
+<p>S&#x27;il faut le taper ou le retenir, passez à la phrase de passe : de 3 à 10 mots tirés d&#x27;une liste de 7 776 mots anglais. Pour un service qui n&#x27;accepte que des chiffres, il y a des codes PIN de 4 à 12 chiffres.</p>
+<p>Copiez le résultat ou enregistrez-le dans le coffre. Celui-ci se verrouille après quelques minutes sans activité, et le presse-papiers peut être vidé après une copie si le navigateur le permet.</p>
+<h2>Partager un secret</h2>
+<p>genpass peut placer un secret chiffré dans un lien, ou l&#x27;afficher en QR code. Le secret se trouve après le signe #, dans la partie du lien que les navigateurs n&#x27;envoient pas au serveur. Pour quelque chose d&#x27;important, protégez le lien par une phrase de passe et donnez-la par un autre moyen, au téléphone par exemple.</p>
+<p>Vous pouvez fixer une date d&#x27;expiration. En revanche, un lien envoyé ne peut plus être annulé, et il peut être ouvert plusieurs fois.</p>
+<h2>Marquer un document</h2>
+<p>L&#x27;onglet Watermark écrit un texte, comme COPIE ou un nom, en travers d&#x27;un PDF ou d&#x27;une photo, sans envoyer le fichier où que ce soit. Cela décourage la réutilisation, mais un filigrane peut toujours être rogné ou effacé.</p>
+<h2>Où sont vos données</h2>
+<p>Le coffre est stocké dans ce navigateur, chiffré avec XChaCha20-Poly1305 et une clé tirée de votre mot de passe maître par Argon2id. Effacer les données du site le supprime. Exportez donc une sauvegarde : le fichier est chiffré lui aussi, et il s&#x27;importe dans un autre navigateur.</p>
+<h2>Ce qu&#x27;il faut</h2>
+<p>Un navigateur récent, avec WebAssembly. Après la première visite, l&#x27;application fonctionne sans connexion et peut s&#x27;installer comme une application. Deux fonctions ont besoin du réseau une première fois : l&#x27;ouverture des photos HEIC et l&#x27;aperçu des PDF. L&#x27;interface est en anglais.</p>
+<h2>Questions</h2>
+<h3>J&#x27;ai oublié mon mot de passe maître. Peut-on le réinitialiser ?</h3>
+<p>Non. Personne ne peut ouvrir le coffre sans lui. Vous pouvez effacer le coffre et recommencer, ou restaurer une sauvegarde dont vous connaissez le mot de passe.</p>
+<h3>Comment passer mes mots de passe sur un autre appareil ?</h3>
+<p>Exportez le coffre, copiez le fichier, puis importez-le sur l&#x27;autre appareil avec le même mot de passe maître. Il n&#x27;y a pas de synchronisation automatique.</p>
+<h3>Le chiffrement a-t-il été audité ?</h3>
+<p>Pas par un organisme indépendant. Il vient de pqbox, une bibliothèque libre. Le code de genpass est public lui aussi, sous licence MIT.</p>
+<h3>Les réglages sont-ils chiffrés ?</h3>
+<p>Non. Le thème, les longueurs et les autres préférences sont enregistrés en clair. Les mots de passe ne le sont jamais.</p>
+</main>
+<footer>
+<p><a href="https://github.com/maxgfr/genpass">Code source sur GitHub</a>. Fait par <a href="https://maxgfr.fr/">Maxime Golfier</a>.</p>
+<p>Autres apps : <a href="https://otpx.maxgfr.fr/">otpx</a>, <a href="https://sealbin.maxgfr.fr/">sealbin</a>, <a href="https://pqbox.maxgfr.fr/">pqbox</a>.</p>
+</footer>
+</body>
+</html>

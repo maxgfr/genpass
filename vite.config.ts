@@ -105,16 +105,19 @@ export default defineConfig({
         // offline — it is only the picture of the page that needs one online
         // use. The worker alone is over the 2 MiB cap anyway.
         //
-        // move.html brings over the data of the old address: a page of its own,
-        // neither kept by the worker nor answered with the app.
+        // move.html brings over the data of the old address, about/ describes the
+        // app to visitors and search engines: pages of their own, neither kept by
+        // the worker nor answered with the app. og.png is for link previews.
         globIgnores: [
           '**/heic-decoder-*.js',
           '**/pdf-renderer-*.js',
           '**/pdf.worker*.js',
           '**/pdf.worker*.mjs',
           '**/move.html',
+          'about/**',
+          'og.png',
         ],
-        navigateFallbackDenylist: [/^\/move\.html/],
+        navigateFallbackDenylist: [/^\/(?:about|move\.html|robots\.txt|sitemap\.xml|og\.png)/],
         // Every maxgfr.github.io app shares the Cache Storage of the old address: names carry the app's.
         runtimeCaching: [
           {

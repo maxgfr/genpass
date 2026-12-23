@@ -65,6 +65,10 @@ export function AppShell({ tab, onTabChange, headerAction, children }: AppShellP
           <strong>100% offline · Open source.</strong> No server, no tracking, no analytics —
           everything runs and stays on your device.
         </p>
+        {/* in a new tab: leaving the page would lock an open vault */}
+        <a className="app__footer-link" href="about/" target="_blank" rel="noopener">
+          About genpass
+        </a>
         <a
           className="app__footer-link"
           href="https://github.com/maxgfr/genpass"
