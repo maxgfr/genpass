@@ -3,7 +3,7 @@ import { copyWithAutoClear } from '../../lib/clipboard'
 import type { VaultEntry } from '../../lib/vaultFormat'
 import { useSettings } from '../../state/SettingsProvider'
 import { useToasts } from '../../state/useToasts'
-import { useVault } from '../../state/VaultProvider'
+import { VaultChangedError, useVault } from '../../state/VaultProvider'
 import { Button, IconButton } from '../ui/Button'
 import { Dialog } from '../ui/Dialog'
 import { CheckIcon, CopyIcon, EyeIcon, EyeOffIcon, ShareIcon, TrashIcon } from '../ui/icons'
@@ -83,7 +83,11 @@ export function EntryRow({ entry, onShare }: EntryRowProps) {
           <Button
             variant="danger"
             onClick={() => {
-              void deleteEntry(entry.id).then(() => toast(`Deleted ${entry.label}`))
+              void deleteEntry(entry.id).then(
+                () => toast(`Deleted ${entry.label}`),
+                (err) =>
+                  toast(err instanceof VaultChangedError ? err.message : 'Could not delete the entry.', 'error'),
+              )
               setConfirmingDelete(false)
             }}
           >

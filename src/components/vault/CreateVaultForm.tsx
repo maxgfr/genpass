@@ -2,7 +2,8 @@ import { useState, type FormEvent } from 'react'
 import { generatePassphrase } from '../../lib/passphrase'
 import { getWordlist } from '../../lib/wordlist'
 import { useSettings } from '../../state/SettingsProvider'
-import { useVault } from '../../state/VaultProvider'
+import { useToasts } from '../../state/useToasts'
+import { VaultExistsError, useVault } from '../../state/VaultProvider'
 import { Button } from '../ui/Button'
 import { InlineWarning } from '../ui/InlineWarning'
 import { PasswordInput } from '../ui/TextInput'
@@ -14,6 +15,7 @@ interface CreateVaultFormProps {
 export function CreateVaultForm({ onCreated }: CreateVaultFormProps) {
   const { createVault } = useVault()
   const { settings } = useSettings()
+  const { toast } = useToasts()
   const [password, setPassword] = useState('')
   const [confirm, setConfirm] = useState('')
   const [pwRevealed, setPwRevealed] = useState(false)
@@ -45,6 +47,10 @@ export function CreateVaultForm({ onCreated }: CreateVaultFormProps) {
       setPassword('')
       setConfirm('')
       onCreated?.()
+    } catch (err) {
+      // The form is replaced by the unlock form: say why.
+      if (err instanceof VaultExistsError) toast(err.message, 'error')
+      else setError('Could not store the vault: storage for this site is full or blocked.')
     } finally {
       setBusy(false)
     }

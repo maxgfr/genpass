@@ -51,6 +51,25 @@ describe('VaultView', () => {
     expect(screen.getByText(/no saved passwords/i)).toBeTruthy()
   })
 
+  it('says so when the new vault cannot be stored', async () => {
+    const user = setupUser()
+    globalThis.indexedDB = undefined as unknown as IDBFactory
+    const setItem = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('full', 'QuotaExceededError')
+    })
+    try {
+      renderVault()
+      await screen.findByText(/create your vault/i)
+      await user.type(screen.getByLabelText(/^master password$/i), 'pw')
+      await user.type(screen.getByLabelText(/confirm master password/i), 'pw')
+      await user.click(screen.getByRole('checkbox'))
+      await user.click(screen.getByRole('button', { name: /create vault/i }))
+      expect(await screen.findByText(/could not store the vault/i)).toBeTruthy()
+    } finally {
+      setItem.mockRestore()
+    }
+  })
+
   it('blocks creation on mismatched confirmation', async () => {
     const user = setupUser()
     renderVault()

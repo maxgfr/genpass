@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { GeneratorError, generatePasswords } from '../../lib/generator'
 import { useSettings } from '../../state/SettingsProvider'
 import { useToasts } from '../../state/useToasts'
-import { useVault } from '../../state/VaultProvider'
+import { VaultChangedError, useVault } from '../../state/VaultProvider'
 import { Button } from '../ui/Button'
 import { Dialog } from '../ui/Dialog'
 import { PasswordInput, TextInput } from '../ui/TextInput'
@@ -67,8 +67,8 @@ export function AddEntryDialog({ open, onClose }: AddEntryDialogProps) {
       })
       toast(`Saved ${label.trim()} to the vault`)
       close()
-    } catch {
-      setError('Could not save the entry.')
+    } catch (err) {
+      setError(err instanceof VaultChangedError ? err.message : 'Could not save the entry.')
     } finally {
       setBusy(false)
     }

@@ -9,10 +9,51 @@ import {
   useState,
   type ReactNode,
 } from 'react'
-import { newVaultKey, openVault, sealWithKey, type VaultKey } from '../lib/vaultCrypto'
-import { VaultVersionError, parseVaultFile, serializeVault, type VaultEntry } from '../lib/vaultFormat'
+import { newVaultKey, openVault, openWithKey, sealWithKey, type VaultKey } from '../lib/vaultCrypto'
+import {
+  VaultVersionError,
+  parseVaultFile,
+  serializeVault,
+  type EncryptedVaultFile,
+  type VaultEntry,
+} from '../lib/vaultFormat'
 import { clearVault, loadVaultFile, saveVaultFile } from '../lib/vaultStorage'
 import { removeEntry, upsertEntry, vaultReducer, type VaultState } from './vaultReducer'
+
+/** A vault is already stored: creating one here would replace it. */
+export class VaultExistsError extends Error {
+  constructor() {
+    super('A vault was already created in another tab. Unlock it instead.')
+    this.name = 'VaultExistsError'
+  }
+}
+
+/** The stored vault no longer opens with this tab's key: saving would replace it. */
+export class VaultChangedError extends Error {
+  constructor() {
+    super('The vault was replaced in another tab. Lock it here, then unlock it again.')
+    this.name = 'VaultChangedError'
+  }
+}
+
+/** One tab at a time between reading the stored vault and writing it back. */
+function exclusive<T>(run: () => Promise<T>): Promise<T> {
+  const locks = globalThis.navigator?.locks
+  return locks ? (locks.request('genpass-vault', run) as Promise<T>) : run()
+}
+
+/** The entries to change: this tab's, or the stored ones when another tab has
+ *  saved since, so that a save never drops what the other tab added. */
+async function latestEntries(key: VaultKey, known: EncryptedVaultFile, entries: VaultEntry[]): Promise<VaultEntry[]> {
+  const stored = await loadVaultFile()
+  if (!stored || stored.ciphertext === known.ciphertext) return entries
+  if (stored.salt !== key.salt) throw new VaultChangedError()
+  try {
+    return (await openWithKey(key, stored)).entries
+  } catch {
+    throw new VaultChangedError()
+  }
+}
 
 export interface NewEntry {
   label: string
@@ -84,27 +125,19 @@ export function VaultProvider({ children }: VaultProviderProps) {
     }
   }, [])
 
-  const persist = useCallback(
-    (key: VaultKey, entries: VaultEntry[]) => {
-      // A copy of the key: a lock while this save waits in the chain wipes
-      // the live key, and must not leave the save sealing under zeros.
-      const own: VaultKey = { key: key.key.slice(), salt: key.salt }
-      const task = saveChain.current.then(async () => {
-        const file = await sealWithKey(own, { entries }).finally(() => own.key.fill(0))
-        await saveVaultFile(file)
-        return file
-      })
-      saveChain.current = task.catch(() => {})
-      return task
-    },
-    [],
-  )
-
   const createVault = useCallback(
     async (masterPassword: string) => {
       const key = await newVaultKey(masterPassword)
       const file = await sealWithKey(key, { entries: [] })
-      await saveVaultFile(file)
+      const existing = await exclusive(async () => {
+        const stored = await loadVaultFile()
+        if (!stored) await saveVaultFile(file)
+        return stored
+      })
+      if (existing) {
+        dispatch({ type: 'INITIALIZED', file: existing })
+        throw new VaultExistsError()
+      }
       setKey(key)
       dispatch({ type: 'CREATED', file })
     },
@@ -114,9 +147,10 @@ export function VaultProvider({ children }: VaultProviderProps) {
   const unlock = useCallback(
     async (masterPassword: string) => {
       if (state.status !== 'locked') throw new Error('Vault is not locked')
-      const { key, payload } = await openVault(state.file, masterPassword)
+      const file = (await loadVaultFile()) ?? state.file
+      const { key, payload } = await openVault(file, masterPassword)
       setKey(key)
-      dispatch({ type: 'UNLOCKED', entries: payload.entries })
+      dispatch({ type: 'UNLOCKED', entries: payload.entries, file })
     },
     [state, setKey],
   )
@@ -128,12 +162,27 @@ export function VaultProvider({ children }: VaultProviderProps) {
 
   const mutateEntries = useCallback(
     async (mutate: (entries: readonly VaultEntry[]) => VaultEntry[]) => {
-      if (state.status !== 'unlocked' || !keyRef.current) throw new Error('Vault is locked')
-      const entries = mutate(state.entries)
-      const file = await persist(keyRef.current, entries)
-      dispatch({ type: 'SAVED', file, entries })
+      const held = keyRef.current
+      if (state.status !== 'unlocked' || !held) throw new Error('Vault is locked')
+      // A copy of the key: a lock while this save waits in the chain wipes
+      // the live key, and must not leave the save sealing under zeros.
+      const own: VaultKey = { key: held.key.slice(), salt: held.salt }
+      const task = saveChain.current
+        .then(() =>
+          exclusive(async () => {
+            const entries = mutate(await latestEntries(own, state.file, state.entries))
+            const file = await sealWithKey(own, { entries })
+            await saveVaultFile(file)
+            return { file, entries }
+          }),
+        )
+        .finally(() => own.key.fill(0))
+      saveChain.current = task.catch(() => {})
+      const { file, entries } = await task
+      // Locked meanwhile: the save is stored, and the next unlock reads it.
+      if (keyRef.current === held) dispatch({ type: 'SAVED', file, entries })
     },
-    [state, persist],
+    [state],
   )
 
   const addEntry = useCallback(
@@ -160,13 +209,21 @@ export function VaultProvider({ children }: VaultProviderProps) {
     async (current: string, next: string) => {
       if (state.status !== 'unlocked') throw new Error('Vault is locked')
       // Verify the current password against the stored file before rekeying.
-      const check = await openVault(state.file, current)
-      check.key.key.fill(0)
-      const key = await newVaultKey(next)
-      const file = await sealWithKey(key, { entries: state.entries })
-      await saveVaultFile(file)
+      const { key, file, entries } = await exclusive(async () => {
+        const check = await openVault((await loadVaultFile()) ?? state.file, current)
+        check.key.key.fill(0)
+        const { entries } = check.payload
+        const key = await newVaultKey(next)
+        const file = await sealWithKey(key, { entries })
+        await saveVaultFile(file)
+        return { key, file, entries }
+      })
+      if (keyRef.current === null) {
+        key.key.fill(0) // locked meanwhile: the new password opens it
+        return
+      }
       setKey(key)
-      dispatch({ type: 'SAVED', file, entries: state.entries })
+      dispatch({ type: 'SAVED', file, entries })
     },
     [state, setKey],
   )

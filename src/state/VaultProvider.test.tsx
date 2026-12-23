@@ -137,4 +137,96 @@ describe('VaultProvider', () => {
     await expect(act(() => api.importReplace(blob, 'wrong'))).rejects.toBeInstanceOf(VaultDecryptError)
     await status('unlocked')
   })
+
+  describe('with a second tab', () => {
+    let other: ReturnType<typeof useVault>
+
+    function OtherTab() {
+      other = useVault()
+      return null
+    }
+
+    function openOtherTab() {
+      render(
+        <VaultProvider>
+          <OtherTab />
+        </VaultProvider>,
+      )
+      return waitFor(() => expect(other.state.status).not.toBe('loading'))
+    }
+
+    const labels = (vault: ReturnType<typeof useVault>) =>
+      vault.state.status === 'unlocked' ? vault.state.entries.map((e) => e.label) : null
+
+    it('keeps the entries both tabs add', async () => {
+      renderVault()
+      await status('uninitialized')
+      await act(() => api.createVault('pw'))
+      await openOtherTab()
+      await act(() => other.unlock('pw'))
+      await act(() => api.addEntry({ label: 'From A', password: '1' }))
+      await act(() => other.addEntry({ label: 'From B', password: '2' }))
+      expect(labels(other)).toEqual(['From A', 'From B'])
+      act(() => api.lock())
+      await act(() => api.unlock('pw'))
+      expect(labels(api)).toEqual(['From A', 'From B'])
+    })
+
+    it('does not create a vault over the one the other tab created', async () => {
+      renderVault()
+      await status('uninitialized')
+      await openOtherTab()
+      await act(() => api.createVault('pw'))
+      await act(() => api.addEntry({ label: 'Kept', password: '1' }))
+      await act(async () => {
+        await expect(other.createVault('second')).rejects.toThrow(/already created/)
+      })
+      expect(other.state.status).toBe('locked')
+      await act(() => other.unlock('pw'))
+      expect(labels(other)).toEqual(['Kept'])
+    })
+
+    it('does not save over a vault whose password the other tab changed', async () => {
+      renderVault()
+      await status('uninitialized')
+      await act(() => api.createVault('pw'))
+      await openOtherTab()
+      await act(() => other.unlock('pw'))
+      await act(() => other.changeMasterPassword('pw', 'new-pw'))
+      const stored = await storedVault()
+      await act(async () => {
+        await expect(api.addEntry({ label: 'Late', password: '1' })).rejects.toThrow(/another tab/)
+      })
+      expect(await storedVault()).toBe(stored)
+      act(() => api.lock())
+      await act(() => api.unlock('new-pw'))
+      await act(() => api.addEntry({ label: 'Late', password: '1' }))
+      expect(labels(api)).toEqual(['Late'])
+    })
+  })
+
+  it('keeps both of two changes made before the first is stored', async () => {
+    renderVault()
+    await status('uninitialized')
+    await act(() => api.createVault('pw'))
+    await act(async () => {
+      const { addEntry } = api
+      await Promise.all([addEntry({ label: 'One', password: '1' }), addEntry({ label: 'Two', password: '2' })])
+    })
+    expect(api.state.status === 'unlocked' && api.state.entries.map((e) => e.label)).toEqual(['One', 'Two'])
+  })
+
+  it('a lock during a save neither crashes nor loses the entry', async () => {
+    renderVault()
+    await status('uninitialized')
+    await act(() => api.createVault('pw'))
+    await act(async () => {
+      const saving = api.addEntry({ label: 'Just in time', password: '1' })
+      api.lock()
+      await saving
+    })
+    await status('locked')
+    await act(() => api.unlock('pw'))
+    expect(api.state.status === 'unlocked' && api.state.entries[0]!.label).toBe('Just in time')
+  })
 })

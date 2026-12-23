@@ -91,6 +91,11 @@ export async function sealWithKey(vaultKey: VaultKey, payload: VaultPayload): Pr
   return { version: 2, salt: vaultKey.salt, ciphertext: toBase64(ciphertext) }
 }
 
+/** Decrypt with an already-derived key: the file as another tab saved it. */
+export async function openWithKey(vaultKey: VaultKey, file: EncryptedVaultFile): Promise<VaultPayload> {
+  return decryptJson<VaultPayload>(vaultKey.key, fromBase64(file.ciphertext), LABELS.vault)
+}
+
 /** Derive the key from the file's salt and decrypt (parseVaultFile has
  *  checked the salt's length). */
 export async function openVault(

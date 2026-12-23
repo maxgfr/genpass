@@ -14,7 +14,8 @@ export type VaultState =
 export type VaultAction =
   | { type: 'INITIALIZED'; file: EncryptedVaultFile | null }
   | { type: 'CREATED'; file: EncryptedVaultFile }
-  | { type: 'UNLOCKED'; entries: VaultEntry[] }
+  /** `file`: the stored vault that was opened, when another tab saved since it was loaded. */
+  | { type: 'UNLOCKED'; entries: VaultEntry[]; file?: EncryptedVaultFile }
   | { type: 'LOCK' }
   | { type: 'SAVED'; file: EncryptedVaultFile; entries: VaultEntry[] }
   | { type: 'REPLACED'; file: EncryptedVaultFile; entries: VaultEntry[] }
@@ -27,14 +28,15 @@ function invalid(state: VaultState, action: VaultAction): never {
 export function vaultReducer(state: VaultState, action: VaultAction): VaultState {
   switch (action.type) {
     case 'INITIALIZED':
-      if (state.status !== 'loading') invalid(state, action)
+      // 'uninitialized' too: another tab may have created the vault since.
+      if (state.status !== 'loading' && state.status !== 'uninitialized') invalid(state, action)
       return action.file === null ? { status: 'uninitialized' } : { status: 'locked', file: action.file }
     case 'CREATED':
       if (state.status !== 'uninitialized') invalid(state, action)
       return { status: 'unlocked', file: action.file, entries: [] }
     case 'UNLOCKED':
       if (state.status !== 'locked') invalid(state, action)
-      return { status: 'unlocked', file: state.file, entries: action.entries }
+      return { status: 'unlocked', file: action.file ?? state.file, entries: action.entries }
     case 'LOCK':
       if (state.status !== 'unlocked') invalid(state, action)
       return { status: 'locked', file: state.file }
