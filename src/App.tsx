@@ -27,6 +27,7 @@ function Shell() {
   const [saveTarget, setSaveTarget] = useState<string | null>(null)
   const [sharePrefill, setSharePrefill] = useState<{ secret: string; fromVault: boolean } | null>(null)
   const [openedShare, setOpenedShare] = useState<ParsedShare | null>(null)
+  const [shareNumber, setShareNumber] = useState(0)
 
   const [updateReady, setUpdateReady] = useState(false)
 
@@ -41,12 +42,15 @@ function Shell() {
   // Opening the app through a share link (#s=…) surfaces the decrypt dialog.
   useEffect(() => {
     const readHash = () => {
+      let parsed: ParsedShare | null = null
       try {
-        const parsed = parseShareFragment(window.location.hash)
-        if (parsed) setOpenedShare(parsed)
+        parsed = parseShareFragment(window.location.hash)
       } catch {
         toast('This share link is damaged and cannot be opened.', 'error')
       }
+      // A new dialog each time: what the last link revealed is not this one's.
+      setOpenedShare(parsed)
+      setShareNumber((n) => n + 1)
     }
     readHash()
     window.addEventListener('hashchange', readHash)
@@ -112,7 +116,7 @@ function Shell() {
         {tab === 'settings' && <SettingsView />}
       </AppShell>
       <SaveEntryDialog password={saveTarget} onClose={() => setSaveTarget(null)} />
-      <ShareOpenDialog parsed={openedShare} onClose={closeShare} />
+      <ShareOpenDialog key={shareNumber} parsed={openedShare} onClose={closeShare} />
     </>
   )
 }

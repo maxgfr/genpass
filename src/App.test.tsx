@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
 import { onUpdateReady } from './lib/appUpdate'
+import { createShareFragment } from './lib/share'
 
 beforeEach(() => localStorage.clear())
 
@@ -34,6 +35,26 @@ async function createVaultWithEntry(user: ReturnType<typeof userEvent.setup>) {
   await user.type(screen.getByLabelText(/^password$/i), 'from-the-vault')
   await user.click(screen.getByRole('button', { name: /^save$/i }))
 }
+
+describe('a second share link in the same page', () => {
+  afterEach(() => history.replaceState(null, '', '/'))
+
+  it('shows its own secret, not the one already revealed', async () => {
+    const user = userEvent.setup()
+    window.location.hash = await createShareFragment({ secret: 'first secret' }, null)
+    render(<App />)
+    await user.click(await screen.findByRole('button', { name: /reveal secret/i }))
+    expect(await screen.findByText('first secret')).toBeTruthy()
+
+    window.location.hash = await createShareFragment({ secret: 'second secret' }, null)
+    await waitFor(() => expect(screen.queryByText('first secret')).toBeNull())
+    await user.click(screen.getByRole('button', { name: /reveal secret/i }))
+    expect(await screen.findByText('second secret')).toBeTruthy()
+
+    window.location.hash = '#s=damaged'
+    await waitFor(() => expect(screen.queryByText('second secret')).toBeNull())
+  })
+})
 
 describe('locking the vault', () => {
   it('takes an entry being shared off the screen, and its link', async () => {
