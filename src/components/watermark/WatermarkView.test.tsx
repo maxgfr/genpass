@@ -226,6 +226,20 @@ describe('WatermarkView — processing', () => {
     expect(within(first).getByText(/ready to watermark/i)).toBeTruthy()
   })
 
+  it('does not write files without a text to mark them', async () => {
+    const user = setupUser()
+    render(<WatermarkView />)
+    await add(user, pngFile())
+    await screen.findByText('photo.png')
+    await user.clear(screen.getByLabelText(/watermark text/i))
+
+    const apply = screen.getByRole('button', { name: /apply watermark/i }) as HTMLButtonElement
+    expect(apply.disabled).toBe(true)
+    expect(screen.getByText(/would come out unmarked/i)).toBeTruthy()
+    await user.type(screen.getByLabelText(/watermark text/i), 'DRAFT')
+    expect(apply.disabled).toBe(false)
+  })
+
   it('reports one file failing without stopping the batch', async () => {
     const { watermarkPdf } = await import('../../lib/pdfWatermark')
     vi.mocked(watermarkPdf).mockRejectedValueOnce(new Error('This PDF is password-protected.'))

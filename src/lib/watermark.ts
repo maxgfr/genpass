@@ -22,6 +22,16 @@ export interface WatermarkConfig {
   layout: 'tiled' | 'single'
 }
 
+/** A file written with no text is the original under a name that says otherwise. */
+export class BlankWatermarkError extends Error {
+  constructor() {
+    super('Enter the watermark text first.')
+    this.name = 'BlankWatermarkError'
+  }
+}
+
+export const isBlank = (cfg: WatermarkConfig): boolean => !cfg.text.trim()
+
 export const DEFAULT_WATERMARK: WatermarkConfig = {
   text: 'CONFIDENTIAL',
   opacity: 0.3,
@@ -125,7 +135,7 @@ export function watermarkPlacements(
   page: PageSize,
   text: TextExtents,
 ): Placement[] {
-  if (!cfg.text.trim()) return []
+  if (isBlank(cfg)) return []
   if (page.width <= 0 || page.height <= 0) return []
   if (cfg.layout === 'single') return [{ x: 0.5, y: 0.5 }]
   if (text.width <= 0 || text.height <= 0) return []

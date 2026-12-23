@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { PDFDocument, PDFRawStream, StandardFonts, decodePDFRawStream, degrees } from 'pdf-lib'
-import { DEFAULT_WATERMARK, type WatermarkConfig } from './watermark'
+import { BlankWatermarkError, DEFAULT_WATERMARK, type WatermarkConfig } from './watermark'
 import {
   BrokenPdfError,
   ProtectedPdfError,
@@ -117,11 +117,8 @@ describe('watermarkPdf', () => {
     expect(count(tiled)).toBeGreaterThan(10)
   })
 
-  it('leaves the document untouched when the text is blank', async () => {
-    const out = await watermarkPdf(await samplePdf(), config({ text: '  ' }))
-    const doc = await PDFDocument.load(out)
-    expect(doc.getPageCount()).toBe(2)
-    expect(await contentOf(out)).not.toContain('CONFIDENTIAL')
+  it('refuses a blank text rather than handing back an unmarked document', async () => {
+    await expect(watermarkPdf(await samplePdf(), config({ text: '  ' }))).rejects.toThrow(BlankWatermarkError)
   })
 
   it('handles a page carrying /Rotate without losing the watermark', async () => {

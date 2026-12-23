@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { DEFAULT_WATERMARK, watermarkPlacements, type WatermarkConfig } from './watermark'
+import { BlankWatermarkError, DEFAULT_WATERMARK, watermarkPlacements, type WatermarkConfig } from './watermark'
 import {
   ImageTooLargeError,
   MAX_CANVAS_EDGE,
@@ -79,6 +79,12 @@ describe('watermarkImage', () => {
   it('does not add a ground under PNG, so transparency survives', async () => {
     await watermarkImage(bitmap(400, 400), config(), 'png')
     expect(canvas.ctx.fillRect).not.toHaveBeenCalled()
+  })
+
+  it('refuses a blank text rather than handing back an unmarked image', async () => {
+    await expect(watermarkImage(bitmap(800, 600), config({ text: '  ' }), 'png')).rejects.toThrow(
+      BlankWatermarkError,
+    )
   })
 
   it('refuses an image beyond the browser canvas limits rather than writing a blank file', async () => {

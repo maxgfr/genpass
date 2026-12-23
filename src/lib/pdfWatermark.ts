@@ -1,5 +1,5 @@
 import type { PDFPage } from 'pdf-lib'
-import { fontSizeFor, watermarkPlacements, type WatermarkConfig } from './watermark'
+import { BlankWatermarkError, fontSizeFor, isBlank, watermarkPlacements, type WatermarkConfig } from './watermark'
 
 /**
  * PDF renderer, on top of pdf-lib.
@@ -150,9 +150,9 @@ export async function readPdfInfo(bytes: Uint8Array): Promise<PdfInfo> {
 }
 
 export async function watermarkPdf(bytes: Uint8Array, cfg: WatermarkConfig): Promise<Uint8Array> {
+  if (isBlank(cfg)) throw new BlankWatermarkError()
   const { StandardFonts, degrees, rgb } = await import('pdf-lib')
   const doc = await load(bytes)
-  if (!cfg.text.trim()) return doc.save()
 
   const font = await doc.embedFont(StandardFonts.HelveticaBold)
   const { r, g, b } = hexToRgb(cfg.color)

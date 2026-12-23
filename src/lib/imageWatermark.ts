@@ -1,5 +1,11 @@
 import { mimeFor, type OutputFormat } from './fileKind'
-import { fontSizeFor, watermarkPlacements, type WatermarkConfig } from './watermark'
+import {
+  BlankWatermarkError,
+  fontSizeFor,
+  isBlank,
+  watermarkPlacements,
+  type WatermarkConfig,
+} from './watermark'
 
 /**
  * Canvas renderer. Browser only.
@@ -39,7 +45,7 @@ export function drawWatermark(
   width: number,
   height: number,
 ): void {
-  if (!cfg.text.trim()) return
+  if (isBlank(cfg)) return
 
   ctx.save()
   const text = measureWatermarkText(ctx, cfg, width, height)
@@ -113,6 +119,7 @@ export async function watermarkImage(
   cfg: WatermarkConfig,
   out: Exclude<OutputFormat, 'pdf'>,
 ): Promise<Blob> {
+  if (isBlank(cfg)) throw new BlankWatermarkError()
   const { width, height } = bitmap
   if (width * height > MAX_CANVAS_PIXELS || Math.max(width, height) > MAX_CANVAS_EDGE) {
     throw new ImageTooLargeError(width, height)

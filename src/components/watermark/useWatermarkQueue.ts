@@ -11,7 +11,7 @@ import {
 import { decodeHeic } from '../../lib/heic'
 import { decodeImage, watermarkImage } from '../../lib/imageWatermark'
 import { imageToPdf, watermarkPdf } from '../../lib/pdfWatermark'
-import type { WatermarkConfig } from '../../lib/watermark'
+import { isBlank, type WatermarkConfig } from '../../lib/watermark'
 import { zipStore } from '../../lib/zip'
 
 export interface WatermarkJob {
@@ -171,6 +171,7 @@ export function useWatermarkQueue(cfg: WatermarkConfig) {
       const job = jobsRef.current.find((candidate) => candidate.id === id)
       if (!job) continue
       const cfg = cfgRef.current
+      if (isBlank(cfg)) break // cleared meanwhile: the rest stays in the queue
       patch(job.id, { status: 'processing', error: undefined })
       setAnnouncement(`Watermarking ${index + 1} of ${pending.length}.`)
       try {

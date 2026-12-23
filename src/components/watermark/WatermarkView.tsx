@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useState } from 'react'
 import '../../styles/watermark.css'
 import { isWinAnsiEncodable } from '../../lib/pdfWatermark'
-import { DEFAULT_WATERMARK, type WatermarkConfig } from '../../lib/watermark'
+import { DEFAULT_WATERMARK, isBlank, type WatermarkConfig } from '../../lib/watermark'
 import { Button } from '../ui/Button'
 import { InlineWarning } from '../ui/InlineWarning'
 import { FileDropzone } from './FileDropzone'
@@ -43,6 +43,7 @@ export function WatermarkView() {
     () => queue.jobs.some((job) => job.kind === 'pdf' || job.format === 'pdf'),
     [queue.jobs],
   )
+  const blank = isBlank(config)
   const unrenderable = pdfBound && !isWinAnsiEncodable(config.text)
 
   return (
@@ -79,7 +80,7 @@ export function WatermarkView() {
               <Button
                 variant="primary"
                 busy={queue.running}
-                disabled={queue.pending === 0}
+                disabled={queue.pending === 0 || blank}
                 onClick={() => void queue.run()}
               >
                 Apply watermark
@@ -101,6 +102,10 @@ export function WatermarkView() {
       <section className="panel">
         <h2 className="panel__title">Watermark</h2>
         <WatermarkOptions value={config} onChange={changeConfig} />
+
+        {blank && queue.jobs.length > 0 && (
+          <InlineWarning>Enter the watermark text first: without it the files would come out unmarked.</InlineWarning>
+        )}
 
         {unrenderable && (
           <InlineWarning>
