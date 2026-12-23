@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
@@ -45,6 +45,10 @@ describe('a second share link in the same page', () => {
     render(<App />)
     await user.click(await screen.findByRole('button', { name: /reveal secret/i }))
     expect(await screen.findByText('first secret')).toBeTruthy()
+
+    // The event for the link the page was opened with, arriving late.
+    act(() => void window.dispatchEvent(new HashChangeEvent('hashchange')))
+    expect(screen.getByText('first secret')).toBeTruthy()
 
     window.location.hash = await createShareFragment({ secret: 'second secret' }, null)
     await waitFor(() => expect(screen.queryByText('first secret')).toBeNull())

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import './styles/ui.css'
 import './styles/app.css'
 import { AppShell, type AppTab } from './components/AppShell'
@@ -28,6 +28,7 @@ function Shell() {
   const [sharePrefill, setSharePrefill] = useState<{ secret: string; fromVault: boolean } | null>(null)
   const [openedShare, setOpenedShare] = useState<ParsedShare | null>(null)
   const [shareNumber, setShareNumber] = useState(0)
+  const handledHash = useRef<string | null>(null)
 
   const [updateReady, setUpdateReady] = useState(false)
 
@@ -42,9 +43,14 @@ function Shell() {
   // Opening the app through a share link (#s=…) surfaces the decrypt dialog.
   useEffect(() => {
     const readHash = () => {
+      const { hash } = window.location
+      // The event for the hash the page was opened with can come after it was read:
+      // it is no second link, and must not close a secret being shown.
+      if (hash === handledHash.current) return
+      handledHash.current = hash
       let parsed: ParsedShare | null = null
       try {
-        parsed = parseShareFragment(window.location.hash)
+        parsed = parseShareFragment(hash)
       } catch {
         toast('This share link is damaged and cannot be opened.', 'error')
       }
@@ -61,6 +67,7 @@ function Shell() {
     setOpenedShare(null)
     // Address-bar hygiene: drop the fragment once handled.
     history.replaceState(null, '', window.location.pathname + window.location.search)
+    handledHash.current = window.location.hash
   }, [])
 
   const share = useCallback((secret: string, fromVault: boolean) => {
