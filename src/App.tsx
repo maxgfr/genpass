@@ -9,8 +9,9 @@ import { ShareView } from './components/share/ShareView'
 import { SaveEntryDialog } from './components/vault/SaveEntryDialog'
 import { VaultView } from './components/vault/VaultView'
 import { WatermarkView } from './components/watermark/WatermarkView'
-import { IconButton } from './components/ui/Button'
+import { Button, IconButton } from './components/ui/Button'
 import { LockIcon } from './components/ui/icons'
+import { UPDATE_READY_EVENT } from './lib/appUpdate'
 import { parseShareFragment, type ParsedShare } from './lib/share'
 import { SettingsProvider, useSettings } from './state/SettingsProvider'
 import { ToastProvider, useToasts } from './state/useToasts'
@@ -27,7 +28,15 @@ function Shell() {
   const [sharePrefill, setSharePrefill] = useState<string | null>(null)
   const [openedShare, setOpenedShare] = useState<ParsedShare | null>(null)
 
+  const [updateReady, setUpdateReady] = useState(false)
+
   useThemeEffect(settings.theme)
+
+  useEffect(() => {
+    const ready = () => setUpdateReady(true)
+    window.addEventListener(UPDATE_READY_EVENT, ready)
+    return () => window.removeEventListener(UPDATE_READY_EVENT, ready)
+  }, [])
 
   // Opening the app through a share link (#s=…) surfaces the decrypt dialog.
   useEffect(() => {
@@ -78,6 +87,14 @@ function Shell() {
           ) : undefined
         }
       >
+        {updateReady && (
+          <div className="update" role="status">
+            <p>A new version of genpass is ready. Save what you need first: reloading locks the vault.</p>
+            <Button small onClick={() => window.location.reload()}>
+              Reload
+            </Button>
+          </div>
+        )}
         {tab === 'generator' && <GeneratorView onSave={setSaveTarget} onShare={share} />}
         {tab === 'vault' && <VaultView onShare={share} />}
         {tab === 'share' && <ShareView prefill={sharePrefill} />}
