@@ -224,6 +224,8 @@ describe('WatermarkView — processing', () => {
     expect(vi.mocked(watermarkPdf).mock.calls[1]![1].text).toBe('CONFIDENTIAL!')
     const first = screen.getByText('report.pdf').closest('li')!
     expect(within(first).getByText(/ready to watermark/i)).toBeTruthy()
+    // The first one is not counted as done: it has no file to download.
+    expect(await screen.findByText('1 of 2 watermarked, 1 still to do.')).toBeTruthy()
   })
 
   it('does not write files without a text to mark them', async () => {

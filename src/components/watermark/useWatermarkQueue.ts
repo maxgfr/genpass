@@ -87,14 +87,21 @@ export function useWatermarkQueue(cfg: WatermarkConfig) {
   const [jobs, setJobs] = useState<WatermarkJob[]>([])
   const [running, setRunning] = useState(false)
   const [announcement, setAnnouncement] = useState('')
+  /** The queue as it is now, ahead of the next render: a run reads it between files. */
   const jobsRef = useRef<WatermarkJob[]>([])
-  jobsRef.current = jobs
   const cfgRef = useRef(cfg)
   cfgRef.current = cfg
 
-  const patch = useCallback((id: string, changes: Partial<WatermarkJob>) => {
-    setJobs((current) => current.map((job) => (job.id === id ? { ...job, ...changes } : job)))
+  const change = useCallback((next: (current: WatermarkJob[]) => WatermarkJob[]) => {
+    jobsRef.current = next(jobsRef.current)
+    setJobs(jobsRef.current)
   }, [])
+
+  const patch = useCallback(
+    (id: string, changes: Partial<WatermarkJob>) =>
+      change((current) => current.map((job) => (job.id === id ? { ...job, ...changes } : job))),
+    [change],
+  )
 
   const addFiles = useCallback(async (files: File[]) => {
     const added: WatermarkJob[] = []
@@ -115,7 +122,7 @@ export function useWatermarkQueue(cfg: WatermarkConfig) {
             : UNSUPPORTED,
       })
     }
-    setJobs((current) => [...current, ...added])
+    change((current) => [...current, ...added])
 
     const usable = added.filter((job) => job.kind).length
     const rejected = added.length - usable
@@ -124,16 +131,16 @@ export function useWatermarkQueue(cfg: WatermarkConfig) {
         (rejected > 0 ? `, ${rejected} not supported` : '') +
         '.',
     )
-  }, [])
+  }, [change])
 
   const remove = useCallback((id: string) => {
-    setJobs((current) => current.filter((job) => job.id !== id))
-  }, [])
+    change((current) => current.filter((job) => job.id !== id))
+  }, [change])
 
   const clear = useCallback(() => {
-    setJobs([])
+    change(() => [])
     setAnnouncement('')
-  }, [])
+  }, [change])
 
   const setFormat = useCallback(
     (id: string, format: OutputFormat) => {
@@ -148,20 +155,18 @@ export function useWatermarkQueue(cfg: WatermarkConfig) {
    * button that hands out a file the preview no longer matches is a lie.
    */
   const invalidate = useCallback(() => {
-    setJobs((current) =>
+    change((current) =>
       current.map((job) =>
         job.status === 'done' ? { ...job, status: 'queued', output: undefined } : job,
       ),
     )
-  }, [])
+  }, [change])
 
   const run = useCallback(async () => {
     const pending = jobsRef.current.filter((job) => job.status === 'queued' && job.kind)
     if (!pending.length || running) return
 
     setRunning(true)
-    let done = 0
-    let failed = 0
     // Strictly sequential: a 12 MP photo is ~100 MB of live buffers while it is
     // being processed, and running a batch in parallel multiplies that by the
     // batch size for no gain — encode and decode are already off-thread.
@@ -179,16 +184,21 @@ export function useWatermarkQueue(cfg: WatermarkConfig) {
         // Changed while this file was being written: it goes back to the queue.
         if (cfgRef.current === cfg) patch(job.id, { status: 'done', output })
         else patch(job.id, { status: 'queued' })
-        done += 1
       } catch (err) {
         patch(job.id, { status: 'error', error: messageFor(err) })
-        failed += 1
       }
       await yieldToBrowser()
     }
     setRunning(false)
+    // Counted at the end: a change made on the way sends finished files back to the queue.
+    const count = (status: WatermarkJob['status']) =>
+      pending.filter(({ id }) => jobsRef.current.some((job) => job.id === id && job.status === status)).length
+    const [done, failed, queued] = [count('done'), count('error'), count('queued')]
     setAnnouncement(
-      `${done} of ${pending.length} watermarked` + (failed > 0 ? `, ${failed} failed` : '') + '.',
+      `${done} of ${pending.length} watermarked` +
+        (failed > 0 ? `, ${failed} failed` : '') +
+        (queued > 0 ? `, ${queued} still to do` : '') +
+        '.',
     )
   }, [patch, running])
 
