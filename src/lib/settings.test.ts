@@ -7,6 +7,23 @@ describe('settings', () => {
     expect(loadSettings(memoryStorage())).toEqual(DEFAULT_SETTINGS)
   })
 
+  it('starts with the defaults when the browser refuses localStorage itself', () => {
+    const own = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
+    Object.defineProperty(globalThis, 'localStorage', {
+      configurable: true,
+      get() {
+        throw new DOMException('denied', 'SecurityError')
+      },
+    })
+    try {
+      expect(loadSettings()).toEqual(DEFAULT_SETTINGS)
+      expect(saveSettings(DEFAULT_SETTINGS)).toBe(false)
+    } finally {
+      if (own) Object.defineProperty(globalThis, 'localStorage', own)
+      else delete (globalThis as { localStorage?: Storage }).localStorage
+    }
+  })
+
   it('has the documented defaults', () => {
     expect(DEFAULT_SETTINGS.theme).toBe('auto')
     expect(DEFAULT_SETTINGS.autoLockMinutes).toBe(5)

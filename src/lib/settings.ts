@@ -127,13 +127,11 @@ function mergeSettings(raw: unknown): Settings {
   }
 }
 
-function defaultStorage(): Storage {
-  return globalThis.localStorage
-}
-
-export function loadSettings(storage: Storage = defaultStorage()): Settings {
+/** `storage` defaults to localStorage, read inside the try: a browser that
+ *  blocks site data throws on the property itself. */
+export function loadSettings(storage?: Storage): Settings {
   try {
-    const raw = storage.getItem(SETTINGS_STORAGE_KEY)
+    const raw = (storage ?? globalThis.localStorage).getItem(SETTINGS_STORAGE_KEY)
     if (raw === null) return DEFAULT_SETTINGS
     return mergeSettings(JSON.parse(raw))
   } catch {
@@ -142,9 +140,9 @@ export function loadSettings(storage: Storage = defaultStorage()): Settings {
 }
 
 /** False when the settings could not be stored (the in-memory value still applies). */
-export function saveSettings(settings: Settings, storage: Storage = defaultStorage()): boolean {
+export function saveSettings(settings: Settings, storage?: Storage): boolean {
   try {
-    storage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(settings))
+    (storage ?? globalThis.localStorage).setItem(SETTINGS_STORAGE_KEY, JSON.stringify(settings))
     return true
   } catch {
     // Storage full (it is shared by every maxgfr.github.io app) or blocked.
