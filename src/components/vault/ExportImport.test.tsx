@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, render, screen } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { SettingsProvider } from '../../state/SettingsProvider'
@@ -72,7 +72,7 @@ describe('import', () => {
     renderVault()
     const user = await createUnlockedVault()
     await act(() => api.addEntry({ label: 'Imported entry', password: 'pw!' }))
-    const blob = api.exportBlob()!
+    const blob = (await api.exportBlob())!.json
 
     // Make the current vault differ from the blob, then import it back.
     const id = api.state.status === 'unlocked' ? api.state.entries[0]!.id : ''
@@ -92,6 +92,28 @@ describe('import', () => {
     await user.type(pwField, 'a-long-master-pw')
     await user.click(screen.getByRole('button', { name: /replace vault/i }))
     expect(await screen.findByText('Imported entry')).toBeTruthy()
+  })
+
+  it('counts what another tab saved since, and offers it as a backup', async () => {
+    renderVault()
+    const user = await createUnlockedVault()
+    let other!: ReturnType<typeof useVault>
+    function OtherTab() {
+      other = useVault()
+      return null
+    }
+    render(
+      <VaultProvider>
+        <OtherTab />
+      </VaultProvider>,
+    )
+    await waitFor(() => expect(other.state.status).toBe('locked'))
+    await act(() => other.unlock('a-long-master-pw'))
+    await act(() => other.addEntry({ label: 'From the other tab', password: 'pw!' }))
+
+    await user.upload(screen.getByLabelText(/import vault file/i), new File(['{}'], 'v.json', { type: 'application/json' }))
+    expect(await screen.findByText(/your 1 existing entry will be deleted/i)).toBeTruthy()
+    expect(screen.getByRole('button', { name: /download a backup first/i })).toBeTruthy()
   })
 
   it('rejects a non-vault file with a clear message', async () => {

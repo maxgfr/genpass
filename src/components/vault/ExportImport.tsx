@@ -21,6 +21,8 @@ export function VaultToolbarExtras() {
   const [importPassword, setImportPassword] = useState('')
   const [importError, setImportError] = useState<string | null>(null)
   const [importBusy, setImportBusy] = useState(false)
+  /** The stored vault is not the one shown here: its entries cannot be counted. */
+  const [countUnknown, setCountUnknown] = useState(false)
 
   const [changing, setChanging] = useState(false)
   const [currentPw, setCurrentPw] = useState('')
@@ -31,18 +33,22 @@ export function VaultToolbarExtras() {
 
   const entryCount = vault.state.status === 'unlocked' ? vault.state.entries.length : 0
 
-  const exportVault = () => {
-    const blob = vault.exportBlob()
-    if (!blob) return
-    downloadBlob(new Blob([blob], { type: 'application/json' }), vaultBackupFilename())
-    toast('Encrypted vault downloaded')
+  const exportVault = async () => {
+    const vaultFile = await vault.exportBlob()
+    if (!vaultFile) return
+    downloadBlob(new Blob([vaultFile.json], { type: 'application/json' }), vaultBackupFilename())
+    if (vaultFile.current) toast('Encrypted vault downloaded')
+    else toast('Downloaded the vault of this tab: the stored one could not be read', 'error')
   }
 
   const onFilePicked = async (file: File | undefined) => {
     if (!file) return
     setImportError(null)
     setImportPassword('')
+    setCountUnknown(false)
     setImportFile(await file.text())
+    // Another tab may have saved since: what would be deleted is what is stored.
+    vault.refresh().catch(() => setCountUnknown(true))
   }
 
   const confirmImport = async (e: FormEvent) => {
@@ -102,7 +108,7 @@ export function VaultToolbarExtras() {
 
   return (
     <>
-      <Button small onClick={exportVault}>
+      <Button small onClick={() => void exportVault()}>
         <DownloadIcon size={14} />
         Export
       </Button>
@@ -130,16 +136,16 @@ export function VaultToolbarExtras() {
         <form onSubmit={confirmImport} className="vault-form">
           <InlineWarning danger>
             Importing replaces your current vault
-            {entryCount > 0
-              ? ` — your ${entryCount} existing ${entryCount === 1 ? 'entry' : 'entries'} will be deleted.`
-              : '.'}{' '}
+            {countUnknown
+              ? ' — every password stored in it will be deleted.'
+              : entryCount > 0
+                ? ` — your ${entryCount} existing ${entryCount === 1 ? 'entry' : 'entries'} will be deleted.`
+                : '.'}{' '}
             The imported file's master password becomes your master password.
           </InlineWarning>
-          {entryCount > 0 && (
-            <div>
-              <StoredVaultDownload label="Download a backup first" />
-            </div>
-          )}
+          <div>
+            <StoredVaultDownload label="Download a backup first" />
+          </div>
           <PasswordInput
             label="Master password of the imported file"
             value={importPassword}

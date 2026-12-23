@@ -3,7 +3,7 @@ import { act, render, screen, waitFor } from '@testing-library/react'
 import { IDBFactory } from 'fake-indexeddb'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { VaultFormatError, parseVaultFile, serializeVault } from '../lib/vaultFormat'
-import { VaultDecryptError, sealVault } from '../lib/vaultCrypto'
+import { VaultDecryptError, openVault, sealVault } from '../lib/vaultCrypto'
 import { storedVault } from '../test/helpers'
 import { VaultProvider, useVault } from './VaultProvider'
 
@@ -115,7 +115,7 @@ describe('VaultProvider', () => {
     await status('uninitialized')
     await act(() => api.createVault('pw-a'))
     await act(() => api.addEntry({ label: 'Roundtrip', password: 's3cret' }))
-    const blob = api.exportBlob()!
+    const blob = (await api.exportBlob())!.json
     first.unmount()
     localStorage.clear()
     globalThis.indexedDB = new IDBFactory()
@@ -133,7 +133,7 @@ describe('VaultProvider', () => {
     renderVault()
     await status('uninitialized')
     await act(() => api.createVault('pw-a'))
-    const blob = api.exportBlob()!
+    const blob = (await api.exportBlob())!.json
     await expect(act(() => api.importReplace(blob, 'wrong'))).rejects.toBeInstanceOf(VaultDecryptError)
     await status('unlocked')
   })
@@ -189,6 +189,24 @@ describe('VaultProvider', () => {
       act(() => api.lock())
       await act(() => api.unlock('pw'))
       expect(labels(api)).toEqual(['From A', 'From B'])
+    })
+
+    it('exports what is stored, not what this tab last saw', async () => {
+      renderVault()
+      await status('uninitialized')
+      await act(() => api.createVault('pw'))
+      await openOtherTab()
+      await act(() => other.unlock('pw'))
+      await act(() => api.addEntry({ label: 'From A', password: '1' }))
+
+      const { json, current } = (await other.exportBlob())!
+      expect(current).toBe(true)
+      const { payload } = await openVault(parseVaultFile(json), 'pw')
+      expect(payload.entries.map((e) => e.label)).toEqual(['From A'])
+
+      // Erased since: the copy in this tab is the last one, and says so.
+      await act(() => api.eraseVault())
+      expect(await other.exportBlob()).toMatchObject({ current: false })
     })
 
     it('does not bring back a vault the other tab erased', async () => {

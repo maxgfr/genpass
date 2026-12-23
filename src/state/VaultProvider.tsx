@@ -50,7 +50,7 @@ export class VaultChangedError extends Error {
 /** There is no stored vault any more: saving would bring back what was erased. */
 export class VaultErasedError extends VaultChangedError {
   constructor() {
-    super('The vault was erased in another tab: nothing was saved.')
+    super('The vault was erased in another tab: nothing was saved. Export it from here if you still need it.')
     this.name = 'VaultErasedError'
   }
 }
@@ -61,9 +61,14 @@ function exclusive<T>(run: () => Promise<T>): Promise<T> {
   return locks ? (locks.request('genpass-vault', run) as Promise<T>) : run()
 }
 
-/** The entries to change: this tab's, or the stored ones when another tab has
+interface OpenedVault {
+  file: EncryptedVaultFile
+  entries: VaultEntry[]
+}
+
+/** The vault to change: as this tab knows it, or as stored when another tab has
  *  saved since, so that a save never drops what the other tab added. */
-async function latestEntries(key: VaultKey, known: EncryptedVaultFile, entries: VaultEntry[]): Promise<VaultEntry[]> {
+async function latestVault(key: VaultKey, known: OpenedVault): Promise<OpenedVault> {
   const stored = await loadVaultFile().catch((err: unknown) => {
     if (!(err instanceof VaultConflictError)) throw err
     throw new VaultChangedError(
@@ -71,10 +76,10 @@ async function latestEntries(key: VaultKey, known: EncryptedVaultFile, entries: 
     )
   })
   if (!stored) throw new VaultErasedError()
-  if (stored.ciphertext === known.ciphertext) return entries
+  if (stored.ciphertext === known.file.ciphertext) return known
   if (stored.salt !== key.salt) throw new VaultChangedError()
   try {
-    return (await openWithKey(key, stored)).entries
+    return { file: stored, entries: (await openWithKey(key, stored)).entries }
   } catch {
     throw new VaultChangedError()
   }
@@ -124,7 +129,12 @@ export interface VaultApi {
   updateEntry: (entry: VaultEntry) => Promise<void>
   deleteEntry: (id: string) => Promise<void>
   changeMasterPassword: (current: string, next: string) => Promise<void>
-  exportBlob: () => string | null
+  /** Shows what another tab has saved since. Throws when the stored vault is no
+   *  longer the one opened here, or cannot be read. */
+  refresh: () => Promise<void>
+  /** The vault file as stored now, other tabs' changes included. `current` is
+   *  false when that could not be read, and it is the vault as this tab has it. */
+  exportBlob: () => Promise<{ json: string; current: boolean } | null>
   importReplace: (json: string, password: string) => Promise<void>
   /** Destructive reset: deletes the stored vault and every entry in it.
    *  The only way out of a forgotten master password or a damaged blob. */
@@ -249,7 +259,7 @@ export function VaultProvider({ children }: VaultProviderProps) {
       const task = saveChain.current
         .then(() =>
           exclusive(async () => {
-            const entries = mutate(await latestEntries(own, state.file, state.entries))
+            const entries = mutate((await latestVault(own, state)).entries)
             const file = await sealWithKey(own, { entries })
             await saveVaultFile(file)
             return { file, entries }
@@ -309,9 +319,18 @@ export function VaultProvider({ children }: VaultProviderProps) {
     [state, setKey],
   )
 
-  const exportBlob = useCallback(() => {
-    if (state.status === 'locked' || state.status === 'unlocked') return serializeVault(state.file)
-    return null
+  const refresh = useCallback(async () => {
+    const held = keyRef.current
+    if (state.status !== 'unlocked' || !held) return
+    const own: VaultKey = { key: held.key.slice(), salt: held.salt }
+    const latest = await latestVault(own, state).finally(() => own.key.fill(0))
+    if (latest.file !== state.file && keyRef.current === held) dispatch({ type: 'SAVED', ...latest })
+  }, [state])
+
+  const exportBlob = useCallback(async () => {
+    if (state.status !== 'locked' && state.status !== 'unlocked') return null
+    const stored = await loadVaultFile().catch(() => null)
+    return { json: serializeVault(stored ?? state.file), current: stored !== null }
   }, [state])
 
   const importReplace = useCallback(async (json: string, password: string) => {
@@ -355,11 +374,12 @@ export function VaultProvider({ children }: VaultProviderProps) {
       updateEntry,
       deleteEntry,
       changeMasterPassword,
+      refresh,
       exportBlob,
       importReplace,
       eraseVault,
     }),
-    [state, problem, hasOtherCopy, settleCopies, switchCopy, createVault, unlock, lock, addEntry, updateEntry, deleteEntry, changeMasterPassword, exportBlob, importReplace, eraseVault],
+    [state, problem, hasOtherCopy, settleCopies, switchCopy, createVault, unlock, lock, addEntry, updateEntry, deleteEntry, changeMasterPassword, refresh, exportBlob, importReplace, eraseVault],
   )
 
   return <VaultContext.Provider value={api}>{children}</VaultContext.Provider>
