@@ -49,6 +49,26 @@ export class VaultVersionError extends VaultFormatError {
   }
 }
 
+const OPTIONAL_FIELDS = ['site', 'username', 'notes'] as const
+
+/** What came out of a vault file is a whole vault, every entry as genpass
+ *  writes them: checked before it replaces the one in use. */
+export function assertVaultPayload(data: unknown): asserts data is VaultPayload {
+  const entries = (data as Partial<VaultPayload> | null)?.entries as unknown
+  if (!Array.isArray(entries)) throw new VaultFormatError('The vault holds no list of entries.')
+  for (const item of entries as unknown[]) {
+    const entry = (item ?? {}) as Record<string, unknown>
+    const whole =
+      typeof entry.id === 'string' &&
+      typeof entry.label === 'string' &&
+      typeof entry.password === 'string' &&
+      typeof entry.createdAt === 'number' &&
+      typeof entry.updatedAt === 'number' &&
+      OPTIONAL_FIELDS.every((field) => entry[field] === undefined || typeof entry[field] === 'string')
+    if (!whole) throw new VaultFormatError('An entry of the vault is incomplete.')
+  }
+}
+
 const CHUNK = 0x8000
 
 export function toBase64(bytes: Uint8Array): string {

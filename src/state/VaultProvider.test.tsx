@@ -2,8 +2,8 @@
 import { act, render, screen, waitFor } from '@testing-library/react'
 import { IDBFactory } from 'fake-indexeddb'
 import { beforeEach, describe, expect, it } from 'vitest'
-import { parseVaultFile } from '../lib/vaultFormat'
-import { VaultDecryptError } from '../lib/vaultCrypto'
+import { VaultFormatError, parseVaultFile, serializeVault } from '../lib/vaultFormat'
+import { VaultDecryptError, sealVault } from '../lib/vaultCrypto'
 import { storedVault } from '../test/helpers'
 import { VaultProvider, useVault } from './VaultProvider'
 
@@ -136,6 +136,25 @@ describe('VaultProvider', () => {
     const blob = api.exportBlob()!
     await expect(act(() => api.importReplace(blob, 'wrong'))).rejects.toBeInstanceOf(VaultDecryptError)
     await status('unlocked')
+  })
+
+  it.each([
+    ['no entries', { hello: true }],
+    ['nothing at all', null],
+    ['an entry without a password', { entries: [{ id: '1', label: 'A', createdAt: 1, updatedAt: 1 }] }],
+    ['a label that is not text', { entries: [{ id: '1', label: {}, password: 'p', createdAt: 1, updatedAt: 1 }] }],
+  ])('import refuses a file that opens but holds %s, before replacing anything', async (_name, content) => {
+    renderVault()
+    await status('uninitialized')
+    await act(() => api.createVault('pw-a'))
+    await act(() => api.addEntry({ label: 'Kept', password: 's3cret' }))
+    const stored = await storedVault()
+    const bad = serializeVault(await sealVault(content as never, 'pw-b'))
+    await act(async () => {
+      await expect(api.importReplace(bad, 'pw-b')).rejects.toBeInstanceOf(VaultFormatError)
+    })
+    expect(await storedVault()).toBe(stored)
+    expect(api.state.status === 'unlocked' && api.state.entries.map((e) => e.label)).toEqual(['Kept'])
   })
 
   describe('with a second tab', () => {

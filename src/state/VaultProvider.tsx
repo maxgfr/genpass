@@ -11,7 +11,9 @@ import {
 } from 'react'
 import { newVaultKey, openVault, openWithKey, sealWithKey, type VaultKey } from '../lib/vaultCrypto'
 import {
+  VaultFormatError,
   VaultVersionError,
+  assertVaultPayload,
   parseVaultFile,
   serializeVault,
   type EncryptedVaultFile,
@@ -149,6 +151,8 @@ export function VaultProvider({ children }: VaultProviderProps) {
       if (state.status !== 'locked') throw new Error('Vault is not locked')
       const file = (await loadVaultFile()) ?? state.file
       const { key, payload } = await openVault(file, masterPassword)
+      // An import by an earlier version may have stored a file without entries.
+      if (!Array.isArray(payload?.entries)) throw new VaultFormatError('The vault holds no list of entries.')
       setKey(key)
       dispatch({ type: 'UNLOCKED', entries: payload.entries, file })
     },
@@ -236,6 +240,7 @@ export function VaultProvider({ children }: VaultProviderProps) {
   const importReplace = useCallback(async (json: string, password: string) => {
     const file = parseVaultFile(json)
     const { key, payload } = await openVault(file, password)
+    assertVaultPayload(payload) // before anything is replaced
     await saveVaultFile(file)
     setKey(key)
     dispatch({ type: 'REPLACED', file, entries: payload.entries })
