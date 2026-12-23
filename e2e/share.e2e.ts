@@ -2,11 +2,11 @@ import { expect, test, type Page } from '@playwright/test'
 
 const SECRET = 'line <b>one</b> & é 🙂'
 
-async function createLink(page: Page, passphrase: string): Promise<string> {
+async function createLink(page: Page, passphrase: string, secret = SECRET): Promise<string> {
   await page.goto('./')
   await page.getByRole('tab', { name: 'Share & QR' }).click()
   await page.getByRole('radio', { name: 'Encrypted link' }).click()
-  await page.getByLabel('Secret', { exact: true }).fill(SECRET)
+  await page.getByLabel('Secret', { exact: true }).fill(secret)
   if (passphrase) await page.getByLabel(/^Passphrase/).fill(passphrase)
   await page.getByRole('button', { name: 'Create encrypted link' }).click()
   const field = page.getByRole('textbox', { name: 'Share link' })
@@ -42,6 +42,16 @@ test('a shared link without a passphrase opens', async ({ page, context }) => {
   await other.goto(link)
   await other.getByRole('button', { name: 'Reveal secret' }).click()
   await expect(other.locator('.share__secret')).toHaveText(SECRET)
+})
+
+test('a secret of several lines is shown on several lines', async ({ page, context }) => {
+  const lines = 'user: demo\n  indented\n\nlast line'
+  const link = await createLink(page, '', lines)
+  const other = await context.newPage()
+  await other.goto(link)
+  await other.getByRole('button', { name: 'Reveal secret' }).click()
+  await expect(other.locator('.share__secret')).toBeVisible()
+  expect(await other.locator('.share__secret').innerText()).toBe(lines)
 })
 
 test.describe('on a phone', () => {
