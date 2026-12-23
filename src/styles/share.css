@@ -59,3 +59,12 @@
   font-family: inherit;
   resize: vertical;
 }
+
+/* After the sizes above, which would win over the same rule in ui.css: below
+   16px, iOS zooms the page in on focus and leaves it there. */
+@media (pointer: coarse) {
+  .share__link-row input,
+  .field textarea {
+    font-size: 1rem;
+  }
+}
