@@ -161,6 +161,13 @@ describe('vaultStorage while the browser refuses IndexedDB', () => {
     await expect(loadVaultFile({ idb: refusedIndexedDb(), storage: b.storage })).rejects.toThrow(StorageError)
   })
 
+  it('does not claim to have erased a vault that would come back', async () => {
+    const b = backends()
+    await saveVaultFile(file, b)
+    await expect(clearVault({ idb: refusedIndexedDb(), storage: b.storage })).rejects.toThrow(StorageError)
+    expect(await loadVaultFile(b)).toEqual(file)
+  })
+
   it('keeps loading and saving a vault that lives in localStorage', async () => {
     const b = { idb: refusedIndexedDb(), storage: memoryStorage() }
     b.storage.setItem(VAULT_STORAGE_KEY, JSON.stringify(file))

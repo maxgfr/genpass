@@ -66,11 +66,11 @@ function openDb(idb: IDBFactory): Promise<IDBDatabase> {
 }
 
 async function withStore<T>(
-  idb: IDBFactory | IDBDatabase,
+  idb: IDBFactory,
   mode: IDBTransactionMode,
   run: (store: IDBObjectStore) => IDBRequest,
 ): Promise<T> {
-  const db = 'transaction' in idb ? idb : await openDb(idb)
+  const db = await openDb(idb)
   try {
     return await new Promise<T>((ok, fail) => {
       const tx = db.transaction(STORE, mode)
@@ -248,19 +248,14 @@ export async function saveVaultFile(file: EncryptedVaultFile, backends?: VaultBa
   }
 }
 
-/** Deletes the stored vault (IndexedDB record and any localStorage copy). Throws if it may remain. */
+/** Deletes the stored vault (every IndexedDB record and any localStorage copy). Throws if any may remain. */
 export async function clearVault(backends?: VaultBackends): Promise<void> {
   const { idb, storage } = resolve(backends)
-  storage?.removeItem(VAULT_STORAGE_KEY)
-  if (!idb) return
-  let db: IDBDatabase
   try {
-    db = await openDb(idb)
-  } catch {
-    return // an IndexedDB that cannot be opened holds no vault this app could load
-  }
-  try {
-    await withStore(db, 'readwrite', (s) => s.clear()) // the vault and what was set aside
+    if (!storage) throw new Error('storage is blocked')
+    storage.removeItem(VAULT_STORAGE_KEY)
+    // One that cannot be opened now may open tomorrow, with the vault in it.
+    if (idb) await withStore(idb, 'readwrite', (s) => s.clear()) // the vault and what was set aside
   } catch (cause) {
     throw new StorageError(`Could not erase the vault: ${reason(cause)}`)
   }
