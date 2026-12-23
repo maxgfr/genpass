@@ -20,9 +20,10 @@ that works fully offline once loaded (installable as a PWA).
   else. Drawn uniformly with no pattern filtering, so the meter tells the truth rather than
   flattering it: 8 digits is 26.6 bits and falls instantly to an offline attack. Only safe where
   the service itself caps failed attempts.
-- **Exact strength meter** — because sampling is uniform, the displayed entropy
-  (`length × log2(pool size)`) is the real number, with a crack-time estimate at a stated
-  10¹⁰ guesses/s offline-attack rate.
+- **Exact strength meter** — the displayed entropy is that of the real draw: `length × log2(pool
+  size)`, less what the guarantee of one character per class costs (about a bit at 8 characters,
+  more when exclusions leave a class with few). The crack-time estimate assumes a stated 10¹⁰
+  guesses/s offline-attack rate.
 - **Encrypted vault** — XChaCha20-Poly1305, key derived from your master password with Argon2id
   (64 MiB, 3 passes, random per-vault salt), both via [pqbox](https://github.com/maxgfr/pqbox).
   Auto-locks after inactivity. Encrypted

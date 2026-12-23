@@ -190,4 +190,10 @@ describe('GeneratorView — PIN mode', () => {
     expect(passwords()[0]).toHaveLength(20)
     expect(screen.getByRole('switch', { name: /symbols/i }).getAttribute('aria-checked')).toBe('true')
   })
+
+  it('names every symbol a password can contain', () => {
+    renderView()
+    const label = screen.getByRole('switch', { name: /symbols/i }).textContent!
+    expect([...CLASS_CHARS.symbols].filter((ch) => !label.includes(ch))).toEqual([])
+  })
 })

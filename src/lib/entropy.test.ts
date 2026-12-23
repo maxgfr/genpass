@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  classPasswordEntropyBits,
   crackTimeSeconds,
   formatCrackTime,
   passphraseEntropyBits,
@@ -25,6 +26,47 @@ describe('passwordEntropyBits', () => {
     expect(passwordEntropyBits(20, 0)).toBe(0)
     expect(passwordEntropyBits(20, 1)).toBe(0)
     expect(passwordEntropyBits(0, 94)).toBe(0)
+  })
+})
+
+describe('classPasswordEntropyBits', () => {
+  /** Shannon entropy of every draw the generator can make, counted one by one. */
+  function counted(length: number, classSizes: number[]): number {
+    const pool = classSizes.flatMap((size, c) => Array.from({ length: size }, (_, i) => `${c}${i} `))
+    const picks = classSizes.map((size, c) => Array.from({ length: size }, (_, i) => `${c}${i} `))
+    while (picks.length < length) picks.push(pool)
+    const draws = picks.reduce<string[][]>(
+      (all, choices) => all.flatMap((draw) => choices.map((ch) => [...draw, ch])),
+      [[]],
+    )
+    const permute = (chars: string[]): string[][] =>
+      chars.length < 2
+        ? [chars]
+        : chars.flatMap((ch, i) => permute(chars.filter((_, j) => j !== i)).map((rest) => [ch, ...rest]))
+    const seen = new Map<string, number>()
+    let total = 0
+    for (const draw of draws) {
+      for (const password of permute(draw)) {
+        seen.set(password.join(''), (seen.get(password.join('')) ?? 0) + 1)
+        total++
+      }
+    }
+    let bits = 0
+    for (const n of seen.values()) bits -= (n / total) * Math.log2(n / total)
+    return bits
+  }
+
+  it('matches the entropy counted over every possible draw', () => {
+    for (const [length, sizes] of [[4, [2, 1, 3]], [5, [2, 1]], [2, [3, 2]]] as [number, number[]][]) {
+      expect(classPasswordEntropyBits(length, sizes)).toBeCloseTo(counted(length, sizes), 9)
+    }
+  })
+
+  it('is length × log2(pool) for a single class, and less with a guarantee', () => {
+    expect(classPasswordEntropyBits(8, [10])).toBeCloseTo(8 * Math.log2(10), 10)
+    expect(classPasswordEntropyBits(8, [26, 26, 10, 23])).toBeCloseTo(50.21, 2)
+    expect(classPasswordEntropyBits(8, [26, 1, 1, 1])).toBeCloseTo(32.26, 2)
+    expect(classPasswordEntropyBits(20, [])).toBe(0)
   })
 })
 

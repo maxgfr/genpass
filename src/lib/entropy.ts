@@ -1,11 +1,38 @@
-// Strength math. Because generation samples uniformly over the effective
-// pool, `length × log2(poolSize)` is the true entropy (the per-class
-// guarantee trims the space negligibly; shown value is the standard,
-// honest figure).
+// Strength math: the entropy of what the generator really draws, never an
+// estimate from the password's shape.
 
 export function passwordEntropyBits(length: number, poolSize: number): number {
   if (length <= 0 || poolSize <= 1) return 0
   return length * Math.log2(poolSize)
+}
+
+/**
+ * Exact entropy of `generatePasswords`, which puts one character of every class
+ * in the password, draws the rest from the whole pool and shuffles. That
+ * guarantee costs a few bits on a short password, and more when exclusions
+ * leave a class with a handful of characters.
+ *
+ * A password with c_i characters of class i can be drawn in ∏c_i ways, each
+ * with probability (L−k)!/L! · ∏1/n_i · N^−(L−k). Its entropy is therefore
+ * log2(L!/(L−k)!) + Σlog2(n_i) + (L−k)·log2(N) − Σ E[log2(c_i)],
+ * where c_i − 1 is binomial: L−k draws, each of class i with probability n_i/N.
+ */
+export function classPasswordEntropyBits(length: number, classSizes: readonly number[]): number {
+  const poolSize = classSizes.reduce((sum, size) => sum + size, 0)
+  if (classSizes.length < 2) return passwordEntropyBits(length, poolSize)
+  const free = length - classSizes.length
+  if (free < 0) return 0
+  let bits = free * Math.log2(poolSize)
+  for (const [i, size] of classSizes.entries()) {
+    bits += Math.log2(length - i) + Math.log2(size)
+    const p = size / poolSize
+    let probability = (1 - p) ** free
+    for (let extra = 0; extra <= free; extra++) {
+      bits -= probability * Math.log2(extra + 1)
+      probability *= ((free - extra) / (extra + 1)) * (p / (1 - p))
+    }
+  }
+  return bits
 }
 
 export function passphraseEntropyBits(opts: {

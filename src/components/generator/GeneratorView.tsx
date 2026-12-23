@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import '../../styles/generator.css'
 import { analyzePool } from '../../lib/charset'
 import { copyWithAutoClear } from '../../lib/clipboard'
-import { passphraseEntropyBits, passwordEntropyBits } from '../../lib/entropy'
+import { classPasswordEntropyBits, passphraseEntropyBits, passwordEntropyBits } from '../../lib/entropy'
 import { generatePasswords } from '../../lib/generator'
 import { generatePassphrase } from '../../lib/passphrase'
 import { PIN_POOL_SIZE, generatePins } from '../../lib/pin'
@@ -51,7 +51,10 @@ export function GeneratorView({ onSave, onShare }: GeneratorViewProps) {
   let bits: number
   switch (mode) {
     case 'characters':
-      bits = passwordEntropyBits(charOpts.length, analysis.pool.length)
+      bits = classPasswordEntropyBits(
+        charOpts.length,
+        analysis.guaranteedClasses.map(({ chars }) => chars.length),
+      )
       break
     case 'passphrase':
       bits = passphraseEntropyBits({ wordCount: passOpts.wordCount, includeDigit: passOpts.includeDigit })
