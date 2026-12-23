@@ -30,3 +30,7 @@ skills-lock.json
 
 # Test coverage output
 coverage/
+
+# Browser test output
+test-results/
+playwright-report/

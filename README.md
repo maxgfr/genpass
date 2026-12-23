@@ -119,12 +119,13 @@ npm run typecheck  # tsc
 npm run lint       # oxlint (no-console enforced)
 npm run build      # production build + PWA
 npm run preview    # serve the build at /genpass/
+npm run test:e2e   # Playwright on the build (once: npx playwright install chromium)
 ```
 
 Pure logic lives in `src/lib/` (no React imports, unit-tested in Node against the real pqbox);
 React state glue in `src/state/`; components in `src/components/`. Deployed to GitHub Pages by
-`.github/workflows/deploy.yml` on every push to `main` (tests + typecheck + lint + build must pass
-first).
+`.github/workflows/deploy.yml` on every push to `main` (tests + typecheck + lint + build + browser
+tests must pass first).
 
 ## License
 
