@@ -43,4 +43,40 @@ describe('Dialog', () => {
     fireEvent(document.querySelector('dialog')!, new Event('close'))
     expect(onClose).toHaveBeenCalledTimes(1)
   })
+
+  it('gives focus back to the control that opened it', () => {
+    const page = (open: boolean) => (
+      <>
+        <button>open</button>
+        <Dialog open={open} title="Test" onClose={vi.fn()}>
+          <button>inside</button>
+        </Dialog>
+      </>
+    )
+    const { rerender } = render(page(false))
+    screen.getByText('open').focus()
+    rerender(page(true))
+    screen.getByText('inside').focus()
+    rerender(page(false))
+    expect(document.activeElement).toBe(screen.getByText('open'))
+  })
+
+  it('stays open on a click in its padding, or when a text selection ends outside', () => {
+    const onClose = vi.fn()
+    render(
+      <Dialog open title="Test" onClose={onClose}>
+        <input aria-label="name" />
+      </Dialog>,
+    )
+    const dialog = document.querySelector('dialog')!
+    dialog.getBoundingClientRect = () => ({ left: 100, top: 100, right: 300, bottom: 300 }) as DOMRect
+    fireEvent.mouseDown(dialog, { clientX: 105, clientY: 105 })
+    fireEvent.click(dialog, { clientX: 105, clientY: 105 })
+    fireEvent.mouseDown(screen.getByLabelText('name'), { clientX: 200, clientY: 200 })
+    fireEvent.click(dialog, { clientX: 20, clientY: 200 })
+    expect(onClose).not.toHaveBeenCalled()
+    fireEvent.mouseDown(dialog, { clientX: 20, clientY: 200 })
+    fireEvent.click(dialog, { clientX: 20, clientY: 200 })
+    expect(onClose).toHaveBeenCalledTimes(1)
+  })
 })
