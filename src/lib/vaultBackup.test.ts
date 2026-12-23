@@ -28,6 +28,15 @@ describe('rawVaultBackups', () => {
     ])
   })
 
+  it('offers the copies set aside too', () => {
+    const copies = { indexedDb: 'a', localStorage: null, setAside: ['b', 'c'] }
+    expect(rawVaultBackups(copies, day)).toEqual([
+      { filename: 'genpass-vault-2026-12-04.json', data: 'a' },
+      { filename: 'genpass-vault-2026-12-04-other.json', data: 'b' },
+      { filename: 'genpass-vault-2026-12-04-other-2.json', data: 'c' },
+    ])
+  })
+
   it('offers a localStorage-only copy under the plain name', () => {
     expect(rawVaultBackups({ indexedDb: null, localStorage: '{corrupt' }, day)).toEqual([
       { filename: 'genpass-vault-2026-12-04.json', data: '{corrupt' },

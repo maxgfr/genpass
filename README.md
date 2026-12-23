@@ -75,7 +75,9 @@ that works fully offline once loaded (installable as a PWA).
   password manager while open); clipboard auto-clear is best-effort (browsers block clipboard
   writes from unfocused tabs); browser storage is per-origin and every `maxgfr.github.io` app
   shares this one, so the preferences sit under `genpass.*` in `localStorage`, the vault in its
-  own IndexedDB database (a full `localStorage` cannot stop it saving), the offline caches under
+  own IndexedDB database (a full `localStorage` cannot stop it saving; when the browser refused that
+  database for a while and two different copies ended up stored, both are kept and you pick which
+  one to use), the offline caches under
   `genpass-*` — and the vault blob is encrypted, since the other sites can read it.
 - **Supply chain:** five runtime dependencies beyond React. `pqbox` (MIT) for every cryptographic
   operation, loaded by dynamic `import()` the first time the vault or a share link needs it

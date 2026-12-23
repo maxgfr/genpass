@@ -1,5 +1,5 @@
 import { downloadBlob } from './download'
-import { readStoredVaultCopies, type StoredVaultCopies, type VaultBackends } from './vaultStorage'
+import { StorageError, readStoredVaultCopies, type StoredVaultCopies, type VaultBackends } from './vaultStorage'
 
 /** `genpass-vault-YYYY-MM-DD[-suffix].json`, the name of every vault download. */
 export function vaultBackupFilename(date: Date = new Date(), suffix = ''): string {
@@ -14,8 +14,8 @@ export interface VaultBackupFile {
   data: string
 }
 
-/** One file per distinct stored copy: the IndexedDB record, and the
- *  localStorage copy only when it holds something else. */
+/** One file per distinct stored copy: the IndexedDB record, the localStorage
+ *  copy only when it holds something else, and those set aside. */
 export function rawVaultBackups(copies: StoredVaultCopies, date: Date = new Date()): VaultBackupFile[] {
   const files: VaultBackupFile[] = []
   if (copies.indexedDb !== null) files.push({ filename: vaultBackupFilename(date), data: copies.indexedDb })
@@ -25,13 +25,19 @@ export function rawVaultBackups(copies: StoredVaultCopies, date: Date = new Date
       data: copies.localStorage,
     })
   }
+  for (const [i, data] of (copies.setAside ?? []).entries()) {
+    files.push({ filename: vaultBackupFilename(date, i === 0 ? 'other' : `other-${i + 1}`), data })
+  }
   return files
 }
 
 /** Downloads every stored copy of the vault exactly as stored, whatever its
- *  version or state. Returns how many files were handed to the browser. */
+ *  version or state. Returns how many files were handed to the browser; throws
+ *  when there are none because the browser refused to read. */
 export async function downloadStoredVault(backends?: VaultBackends): Promise<number> {
-  const files = rawVaultBackups(await readStoredVaultCopies(backends))
+  const copies = await readStoredVaultCopies(backends)
+  const files = rawVaultBackups(copies)
+  if (files.length === 0 && copies.refused) throw new StorageError('Could not read the stored vault.')
   for (const { filename, data } of files) {
     downloadBlob(new Blob([data], { type: 'application/json' }), filename)
   }

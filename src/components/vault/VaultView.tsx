@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import '../../styles/vault.css'
+import { useToasts } from '../../state/useToasts'
 import { useVault } from '../../state/VaultProvider'
 import { Button } from '../ui/Button'
 import { EmptyState } from '../ui/EmptyState'
@@ -16,38 +17,106 @@ interface VaultViewProps {
   onShare?: (password: string) => void
 }
 
+function CopyButton({ label, pick }: { label: string; pick: () => Promise<void> }) {
+  const { toast } = useToasts()
+  return (
+    <Button
+      small
+      onClick={() => {
+        pick().catch(() => toast('Could not change the stored vault. Nothing was removed.', 'error'))
+      }}
+    >
+      {label}
+    </Button>
+  )
+}
+
+/** The copy that was not picked is one press away, never deleted. */
+function OtherCopy() {
+  const { hasOtherCopy, switchCopy } = useVault()
+  if (!hasOtherCopy) return null
+  return (
+    <section className="panel" aria-label="Other copy of the vault">
+      <p className="vault__locked-hint">
+        Another copy of the vault is kept on this device. Switching keeps this one too; the download
+        holds them all.
+      </p>
+      <div className="vault__actions">
+        <CopyButton label="Switch to the other copy" pick={switchCopy} />
+        <StoredVaultDownload label="Download every copy" />
+      </div>
+    </section>
+  )
+}
+
 export function VaultView({ onShare }: VaultViewProps = {}) {
   const vault = useVault()
   const [adding, setAdding] = useState(false)
 
-  if (vault.unsupportedVersion !== null) {
+  if (vault.conflict) {
     return (
-      <section className="panel" aria-label="Vault from another version">
+      <section className="panel" aria-label="Two copies of the vault">
         <InlineWarning>
-          This vault was made by another version of genpass; it is kept untouched. It is not
-          damaged: this version only reads a different vault format. Download it as stored and open
-          it with a genpass version that reads it. Do not erase it — that deletes its passwords for
-          good.
+          Two different copies of your vault are stored on this device: the browser refused one of
+          its two storage places for a while. Both are kept, and genpass cannot tell which one is
+          the latest. Open one with its master password; if a password is missing, lock the vault
+          and switch to the other copy.
         </InlineWarning>
-        <div>
+        <div className="vault__actions">
+          <CopyButton label="Use the first copy" pick={() => vault.settleCopies('indexedDb')} />
+          <CopyButton label="Use the second copy" pick={() => vault.settleCopies('localStorage')} />
           <StoredVaultDownload />
         </div>
       </section>
     )
   }
 
+  if (vault.unreadable) {
+    return (
+      <section className="panel" aria-label="Storage refused">
+        <InlineWarning danger>
+          The browser refuses access to the storage where the vault is kept. If you have a vault
+          here, it has not been touched. Allow site data for this page, free some disk space or
+          leave private browsing, then reload.
+        </InlineWarning>
+      </section>
+    )
+  }
+
+  if (vault.unsupportedVersion !== null) {
+    return (
+      <>
+        <section className="panel" aria-label="Vault from another version">
+          <InlineWarning>
+            This vault was made by another version of genpass; it is kept untouched. It is not
+            damaged: this version only reads a different vault format. Download it as stored and open
+            it with a genpass version that reads it. Do not erase it — that deletes its passwords for
+            good.
+          </InlineWarning>
+          <div>
+            <StoredVaultDownload />
+          </div>
+        </section>
+        <OtherCopy />
+      </>
+    )
+  }
+
   if (vault.corrupt) {
     return (
-      <section className="panel" aria-label="Damaged vault">
-        <InlineWarning danger>
-          The stored vault data is damaged and could not be read. It has not been touched. Download
-          it as stored first; then, if you have an exported backup, erase the vault from Settings,
-          create a fresh one, and import the backup.
-        </InlineWarning>
-        <div>
-          <StoredVaultDownload />
-        </div>
-      </section>
+      <>
+        <section className="panel" aria-label="Damaged vault">
+          <InlineWarning danger>
+            The stored vault data is damaged and could not be read. It has not been touched. Download
+            it as stored first; then, if you have an exported backup, erase the vault from Settings,
+            create a fresh one, and import the backup.
+          </InlineWarning>
+          <div>
+            <StoredVaultDownload />
+          </div>
+        </section>
+        <OtherCopy />
+      </>
     )
   }
 
@@ -62,9 +131,12 @@ export function VaultView({ onShare }: VaultViewProps = {}) {
       )
     case 'locked':
       return (
-        <section className="panel">
-          <UnlockForm />
-        </section>
+        <>
+          <section className="panel">
+            <UnlockForm />
+          </section>
+          <OtherCopy />
+        </>
       )
     case 'unlocked': {
       const { entries } = vault.state

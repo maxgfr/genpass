@@ -1,14 +1,17 @@
 import { IDBFactory, IDBObjectStore } from 'fake-indexeddb'
 import { describe, expect, it, vi } from 'vitest'
-import { memoryStorage, storeRawVault } from '../test/helpers'
+import { memoryStorage, refusedIndexedDb, storeRawVault } from '../test/helpers'
 import {
   StorageError,
   VAULT_STORAGE_KEY,
+  VaultConflictError,
   clearVault,
   loadVaultFile,
   loadVaultRaw,
   readStoredVaultCopies,
   saveVaultFile,
+  settleVaultCopies,
+  switchVaultCopy,
 } from './vaultStorage'
 import { VaultFormatError, VaultVersionError, toBase64, type EncryptedVaultFile } from './vaultFormat'
 
@@ -138,5 +141,91 @@ describe('vaultStorage', () => {
     }
     expect(b.storage.getItem(VAULT_STORAGE_KEY)).toBeNull()
     expect(await loadVaultFile(b)).toEqual(file)
+  })
+})
+
+describe('vaultStorage while the browser refuses IndexedDB', () => {
+  const newer = { ...file, ciphertext: toBase64(new Uint8Array([9, 9, 9])) }
+
+  it('does not claim a save that the next load could not find', async () => {
+    const b = backends()
+    await saveVaultFile(file, b)
+    await expect(saveVaultFile(newer, { idb: refusedIndexedDb(), storage: b.storage })).rejects.toThrow(StorageError)
+    expect(b.storage.getItem(VAULT_STORAGE_KEY)).toBeNull()
+    expect(await loadVaultFile(b)).toEqual(file)
+  })
+
+  it('says it cannot read rather than that there is no vault', async () => {
+    const b = backends()
+    await saveVaultFile(file, b)
+    await expect(loadVaultFile({ idb: refusedIndexedDb(), storage: b.storage })).rejects.toThrow(StorageError)
+  })
+
+  it('keeps loading and saving a vault that lives in localStorage', async () => {
+    const b = { idb: refusedIndexedDb(), storage: memoryStorage() }
+    b.storage.setItem(VAULT_STORAGE_KEY, JSON.stringify(file))
+    expect(await loadVaultFile(b)).toEqual(file)
+    await saveVaultFile(newer, b)
+    expect(await loadVaultFile(b)).toEqual(newer)
+  })
+})
+
+describe('two different stored copies', () => {
+  const older = JSON.stringify(file)
+  const newer = { ...file, ciphertext: toBase64(new Uint8Array([9, 9, 9])) }
+
+  /** What the previous version left: a save sent to localStorage beside the record. */
+  async function twoCopies() {
+    const b = backends()
+    await storeRawVault(older, b.idb)
+    b.storage.setItem(VAULT_STORAGE_KEY, JSON.stringify(newer))
+    return b
+  }
+
+  it('are never chosen between silently', async () => {
+    const b = await twoCopies()
+    await expect(loadVaultFile(b)).rejects.toThrow(VaultConflictError)
+    expect(await readStoredVaultCopies(b)).toEqual({ indexedDb: older, localStorage: JSON.stringify(newer) })
+  })
+
+  it('are both kept, whichever is picked, and can be swapped', async () => {
+    for (const use of ['indexedDb', 'localStorage'] as const) {
+      const b = await twoCopies()
+      const [picked, other] = use === 'indexedDb' ? [file, newer] : [newer, file]
+      await settleVaultCopies(use, b)
+      expect(await loadVaultFile(b)).toEqual(picked)
+      expect(await readStoredVaultCopies(b)).toEqual({
+        indexedDb: JSON.stringify(picked),
+        localStorage: null,
+        setAside: [JSON.stringify(other)],
+      })
+      await switchVaultCopy(b)
+      expect(await loadVaultFile(b)).toEqual(other)
+      expect((await readStoredVaultCopies(b)).setAside).toEqual([JSON.stringify(picked)])
+      // Saving goes on in the picked one alone.
+      await saveVaultFile({ ...file, ciphertext: 'AAAA' }, b)
+      expect((await readStoredVaultCopies(b)).setAside).toEqual([JSON.stringify(picked)])
+    }
+  })
+
+  it('both stay where they are when the pick cannot be stored', async () => {
+    const b = await twoCopies()
+    // Every write is refused: "add" fails on a key that exists.
+    const put = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (this: InstanceType<typeof IDBObjectStore>) {
+      return this.add('taken', 'vault')
+    })
+    try {
+      await expect(settleVaultCopies('localStorage', b)).rejects.toBeTruthy()
+    } finally {
+      put.mockRestore()
+    }
+    expect(await readStoredVaultCopies(b)).toEqual({ indexedDb: older, localStorage: JSON.stringify(newer) })
+  })
+
+  it('are all erased together', async () => {
+    const b = await twoCopies()
+    await settleVaultCopies('localStorage', b)
+    await clearVault(b)
+    expect(await readStoredVaultCopies(b)).toEqual({ indexedDb: null, localStorage: null })
   })
 })

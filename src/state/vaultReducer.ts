@@ -28,8 +28,9 @@ function invalid(state: VaultState, action: VaultAction): never {
 export function vaultReducer(state: VaultState, action: VaultAction): VaultState {
   switch (action.type) {
     case 'INITIALIZED':
-      // 'uninitialized' too: another tab may have created the vault since.
-      if (state.status !== 'loading' && state.status !== 'uninitialized') invalid(state, action)
+      // Not only from 'loading': another tab may have created the vault since,
+      // or another stored copy of it been picked.
+      if (state.status === 'unlocked') invalid(state, action)
       return action.file === null ? { status: 'uninitialized' } : { status: 'locked', file: action.file }
     case 'CREATED':
       if (state.status !== 'uninitialized') invalid(state, action)

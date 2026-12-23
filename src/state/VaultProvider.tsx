@@ -19,7 +19,16 @@ import {
   type EncryptedVaultFile,
   type VaultEntry,
 } from '../lib/vaultFormat'
-import { clearVault, loadVaultFile, saveVaultFile } from '../lib/vaultStorage'
+import {
+  StorageError,
+  VaultConflictError,
+  clearVault,
+  loadVaultFile,
+  readStoredVaultCopies,
+  saveVaultFile,
+  settleVaultCopies,
+  switchVaultCopy,
+} from '../lib/vaultStorage'
 import { removeEntry, upsertEntry, vaultReducer, type VaultState } from './vaultReducer'
 
 /** A vault is already stored: creating one here would replace it. */
@@ -32,8 +41,8 @@ export class VaultExistsError extends Error {
 
 /** The stored vault no longer opens with this tab's key: saving would replace it. */
 export class VaultChangedError extends Error {
-  constructor() {
-    super('The vault was replaced in another tab. Lock it here, then unlock it again.')
+  constructor(message = 'The vault was replaced in another tab. Lock it here, then unlock it again.') {
+    super(message)
     this.name = 'VaultChangedError'
   }
 }
@@ -47,7 +56,12 @@ function exclusive<T>(run: () => Promise<T>): Promise<T> {
 /** The entries to change: this tab's, or the stored ones when another tab has
  *  saved since, so that a save never drops what the other tab added. */
 async function latestEntries(key: VaultKey, known: EncryptedVaultFile, entries: VaultEntry[]): Promise<VaultEntry[]> {
-  const stored = await loadVaultFile()
+  const stored = await loadVaultFile().catch((err: unknown) => {
+    if (!(err instanceof VaultConflictError)) throw err
+    throw new VaultChangedError(
+      'Nothing was saved: another copy of the vault was found on this device. Lock the vault here to choose between them.',
+    )
+  })
   if (!stored || stored.ciphertext === known.ciphertext) return entries
   if (stored.salt !== key.salt) throw new VaultChangedError()
   try {
@@ -65,6 +79,16 @@ export interface NewEntry {
   notes?: string
 }
 
+/** Why the stored vault cannot be shown. None of these is "no vault". */
+type Problem = 'corrupt' | 'conflict' | 'unreadable' | { version: number }
+
+function problemOf(err: unknown): Problem {
+  if (err instanceof VaultVersionError) return { version: err.version }
+  if (err instanceof VaultConflictError) return 'conflict'
+  if (err instanceof StorageError) return 'unreadable'
+  return 'corrupt'
+}
+
 export interface VaultApi {
   state: VaultState
   /** True when stored vault data exists but is damaged (not JSON, malformed
@@ -74,6 +98,16 @@ export interface VaultApi {
    *  newer), which this build does not read; null otherwise. That vault is
    *  intact and kept untouched: never presented as damaged. */
   unsupportedVersion: number | null
+  /** True when two different copies of the vault are stored: see settleCopies. */
+  conflict: boolean
+  /** True when the browser refused access to the storage where a vault may be. */
+  unreadable: boolean
+  /** True when another copy of the vault is kept on this device: see switchCopy. */
+  hasOtherCopy: boolean
+  /** Uses one of the two copies and sets the other aside, still stored. */
+  settleCopies: (use: 'indexedDb' | 'localStorage') => Promise<void>
+  /** Uses the copy set aside, and sets this one aside instead. */
+  switchCopy: () => Promise<void>
   createVault: (masterPassword: string) => Promise<void>
   unlock: (masterPassword: string) => Promise<void>
   lock: () => void
@@ -96,8 +130,8 @@ interface VaultProviderProps {
 
 export function VaultProvider({ children }: VaultProviderProps) {
   const [state, dispatch] = useReducer(vaultReducer, { status: 'loading' })
-  const [corrupt, setCorrupt] = useState(false)
-  const [unsupportedVersion, setUnsupportedVersion] = useState<number | null>(null)
+  const [problem, setProblem] = useState<Problem | null>(null)
+  const [hasOtherCopy, setHasOtherCopy] = useState(false)
   // The key lives ONLY here — never in reducer state, wiped on lock.
   const keyRef = useRef<VaultKey | null>(null)
   const setKey = useCallback((next: VaultKey | null) => {
@@ -107,25 +141,44 @@ export function VaultProvider({ children }: VaultProviderProps) {
   // Serialize saves so two rapid mutations cannot interleave writes.
   const saveChain = useRef<Promise<unknown>>(Promise.resolve())
 
+  const load = useCallback(async (live: () => boolean = () => true) => {
+    let file: EncryptedVaultFile | null = null
+    let found: Problem | null = null
+    try {
+      file = await loadVaultFile()
+    } catch (err) {
+      // Whatever it is, the state never becomes 'uninitialized': a save would
+      // overwrite data that is intact or possibly recoverable. A vault from
+      // another genpass is not damaged: say so, leave it be.
+      found = problemOf(err)
+    }
+    const { setAside } = await readStoredVaultCopies()
+    if (!live()) return
+    setProblem(found)
+    setHasOtherCopy(setAside !== undefined)
+    if (found === null) dispatch({ type: 'INITIALIZED', file })
+  }, [])
+
   useEffect(() => {
     let live = true
-    loadVaultFile().then(
-      (file) => {
-        if (live) dispatch({ type: 'INITIALIZED', file })
-      },
-      (err: unknown) => {
-        if (!live) return
-        // Either way the state stays 'loading', never 'uninitialized': a
-        // save would overwrite data that is intact or possibly recoverable.
-        // A vault from another genpass is not damaged: say so, leave it be.
-        if (err instanceof VaultVersionError) setUnsupportedVersion(err.version)
-        else setCorrupt(true)
-      },
-    )
+    void load(() => live)
     return () => {
       live = false
     }
-  }, [])
+  }, [load])
+
+  const settleCopies = useCallback(
+    async (use: 'indexedDb' | 'localStorage') => {
+      await exclusive(() => settleVaultCopies(use))
+      await load()
+    },
+    [load],
+  )
+
+  const switchCopy = useCallback(async () => {
+    await exclusive(() => switchVaultCopy())
+    await load()
+  }, [load])
 
   const createVault = useCallback(
     async (masterPassword: string) => {
@@ -149,7 +202,14 @@ export function VaultProvider({ children }: VaultProviderProps) {
   const unlock = useCallback(
     async (masterPassword: string) => {
       if (state.status !== 'locked') throw new Error('Vault is not locked')
-      const file = (await loadVaultFile()) ?? state.file
+      let file = state.file
+      try {
+        file = (await loadVaultFile()) ?? state.file
+      } catch (err) {
+        if (err instanceof VaultConflictError) setProblem('conflict')
+        // Refused for now: the vault as loaded still opens, to be read.
+        if (!(err instanceof StorageError)) throw err
+      }
       const { key, payload } = await openVault(file, masterPassword)
       // An import by an earlier version may have stored a file without entries.
       if (!Array.isArray(payload?.entries)) throw new VaultFormatError('The vault holds no list of entries.')
@@ -241,7 +301,13 @@ export function VaultProvider({ children }: VaultProviderProps) {
     const file = parseVaultFile(json)
     const { key, payload } = await openVault(file, password)
     assertVaultPayload(payload) // before anything is replaced
-    await saveVaultFile(file)
+    await exclusive(async () => {
+      await loadVaultFile().catch((err: unknown) => {
+        // The other copy is not the vault this replaces.
+        if (err instanceof VaultConflictError) throw err
+      })
+      await saveVaultFile(file)
+    })
     setKey(key)
     dispatch({ type: 'REPLACED', file, entries: payload.entries })
   }, [setKey])
@@ -249,16 +315,21 @@ export function VaultProvider({ children }: VaultProviderProps) {
   const eraseVault = useCallback(async () => {
     await clearVault()
     setKey(null)
-    setCorrupt(false)
-    setUnsupportedVersion(null)
+    setProblem(null)
+    setHasOtherCopy(false)
     dispatch({ type: 'ERASED' })
   }, [setKey])
 
   const api = useMemo<VaultApi>(
     () => ({
       state,
-      corrupt,
-      unsupportedVersion,
+      corrupt: problem === 'corrupt',
+      unsupportedVersion: typeof problem === 'object' ? (problem?.version ?? null) : null,
+      conflict: problem === 'conflict',
+      unreadable: problem === 'unreadable',
+      hasOtherCopy,
+      settleCopies,
+      switchCopy,
       createVault,
       unlock,
       lock,
@@ -270,7 +341,7 @@ export function VaultProvider({ children }: VaultProviderProps) {
       importReplace,
       eraseVault,
     }),
-    [state, corrupt, unsupportedVersion, createVault, unlock, lock, addEntry, updateEntry, deleteEntry, changeMasterPassword, exportBlob, importReplace, eraseVault],
+    [state, problem, hasOtherCopy, settleCopies, switchCopy, createVault, unlock, lock, addEntry, updateEntry, deleteEntry, changeMasterPassword, exportBlob, importReplace, eraseVault],
   )
 
   return <VaultContext.Provider value={api}>{children}</VaultContext.Provider>

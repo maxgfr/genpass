@@ -6,7 +6,9 @@ import { SettingsProvider } from '../../state/SettingsProvider'
 import { ToastProvider } from '../../state/useToasts'
 import { VaultProvider } from '../../state/VaultProvider'
 import { VAULT_STORAGE_KEY } from '../../lib/vaultStorage'
-import { recordDownloads, storeRawVault, storedVault } from '../../test/helpers'
+import { sealVault } from '../../lib/vaultCrypto'
+import { serializeVault } from '../../lib/vaultFormat'
+import { recordDownloads, refusedIndexedDb, storeRawVault, storedVault } from '../../test/helpers'
 import { VaultView } from './VaultView'
 
 const writeText = vi.fn<(t: string) => Promise<void>>()
@@ -152,6 +154,54 @@ describe('VaultView', () => {
 
 const OLDER = '{ "version": 1, "kdf": "PBKDF2-SHA256", "iterations": 1000000, "salt": "AA==", "iv": "AA==", "ciphertext": "AQID" }'
 const NEWER = JSON.stringify({ version: 3, salt: 'AAAAAAAAAAAAAAAAAAAAAA==', ciphertext: 'AQIDBA==', kdf: 'future' })
+
+describe('VaultView with two different stored copies', () => {
+  const sealed = async (label: string) =>
+    serializeVault(
+      await sealVault({ entries: [{ id: label, label, password: 'p', createdAt: 1, updatedAt: 1 }] }, 'pw'),
+    )
+
+  async function unlock(user: ReturnType<typeof userEvent.setup>) {
+    await user.type(await screen.findByLabelText(/^master password$/i), 'pw')
+    await user.click(screen.getByRole('button', { name: /unlock/i }))
+  }
+
+  it('asks which one to use, keeps the other, and switches', async () => {
+    const [first, second] = [await sealed('In the first'), await sealed('In the second')]
+    await storeRawVault(first)
+    localStorage.setItem(VAULT_STORAGE_KEY, second)
+    const user = setupUser()
+    renderVault()
+
+    await user.click(await screen.findByRole('button', { name: /use the second copy/i }))
+    await unlock(user)
+    expect(await screen.findByText('In the second')).toBeTruthy()
+
+    await user.click(screen.getByRole('button', { name: /^lock$/i }))
+    const downloads = recordDownloads()
+    try {
+      await user.click(screen.getByRole('button', { name: /download every copy/i }))
+      await screen.findByText(/2 stored copies of the vault downloaded/i)
+      expect((await downloads.files()).map((f) => f.text)).toEqual([second, first])
+    } finally {
+      downloads.restore()
+    }
+
+    await user.click(screen.getByRole('button', { name: /switch to the other copy/i }))
+    await vi.waitFor(async () => expect(await storedVault()).toBe(first))
+    await unlock(user)
+    expect(await screen.findByText('In the first')).toBeTruthy()
+  })
+})
+
+describe('VaultView while the browser refuses the storage', () => {
+  it('says so, rather than inviting to create a vault', async () => {
+    globalThis.indexedDB = refusedIndexedDb()
+    renderVault()
+    expect(await screen.findByText(/browser refuses access to the storage/i)).toBeTruthy()
+    expect(screen.queryByText(/create your vault/i)).toBeNull()
+  })
+})
 
 describe('VaultView with a stored vault this build cannot open', () => {
   it.each([

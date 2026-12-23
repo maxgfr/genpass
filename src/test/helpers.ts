@@ -178,6 +178,16 @@ export async function storeRawVault(raw: string, idb: IDBFactory = globalThis.in
   }
 }
 
+/** An IndexedDB the browser refuses to open, as it does for a while on a full
+ *  disk, or always with site data blocked. */
+export function refusedIndexedDb(): IDBFactory {
+  return {
+    open() {
+      throw new DOMException('denied', 'UnknownError')
+    },
+  } as unknown as IDBFactory
+}
+
 export interface DownloadRecorder {
   /** Every file handed to the browser's download machinery, in order. */
   files: () => Promise<{ filename: string; text: string }[]>

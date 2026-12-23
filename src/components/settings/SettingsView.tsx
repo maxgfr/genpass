@@ -28,6 +28,7 @@ export function SettingsView() {
   const nothingToErase =
     (vault.state.status === 'uninitialized' || vault.state.status === 'loading') &&
     !vault.corrupt &&
+    !vault.conflict &&
     vault.unsupportedVersion === null
 
   const closeErase = () => {
