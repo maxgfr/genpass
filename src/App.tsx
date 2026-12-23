@@ -25,7 +25,7 @@ function Shell() {
   const { toast } = useToasts()
   const [tab, setTab] = useState<AppTab>('generator')
   const [saveTarget, setSaveTarget] = useState<string | null>(null)
-  const [sharePrefill, setSharePrefill] = useState<string | null>(null)
+  const [sharePrefill, setSharePrefill] = useState<{ secret: string; fromVault: boolean } | null>(null)
   const [openedShare, setOpenedShare] = useState<ParsedShare | null>(null)
 
   const [updateReady, setUpdateReady] = useState(false)
@@ -59,17 +59,25 @@ function Shell() {
     history.replaceState(null, '', window.location.pathname + window.location.search)
   }, [])
 
-  const share = useCallback((secret: string) => {
-    setSharePrefill(secret)
+  const share = useCallback((secret: string, fromVault: boolean) => {
+    setSharePrefill({ secret, fromVault })
     setTab('share')
   }, [])
+  const shareGenerated = useCallback((secret: string) => share(secret, false), [share])
+  const shareEntry = useCallback((secret: string) => share(secret, true), [share])
+
+  // A locked vault leaves nothing of its entries on screen, the Share tab included.
+  const unlocked = vault.state.status === 'unlocked'
+  useEffect(() => {
+    if (!unlocked) setSharePrefill((current) => (current?.fromVault ? null : current))
+  }, [unlocked])
 
   const autoLock = useCallback(() => {
     vault.lock()
     toast('Vault locked after inactivity')
   }, [vault, toast])
 
-  useAutoLock(vault.state.status === 'unlocked', settings.autoLockMinutes * 60_000, autoLock)
+  useAutoLock(unlocked, settings.autoLockMinutes * 60_000, autoLock)
 
   return (
     <>
@@ -80,7 +88,7 @@ function Shell() {
           setTab(next)
         }}
         headerAction={
-          vault.state.status === 'unlocked' ? (
+          unlocked ? (
             <IconButton label="Lock vault" onClick={vault.lock}>
               <LockIcon />
             </IconButton>
@@ -95,9 +103,11 @@ function Shell() {
             </Button>
           </div>
         )}
-        {tab === 'generator' && <GeneratorView onSave={setSaveTarget} onShare={share} />}
-        {tab === 'vault' && <VaultView onShare={share} />}
-        {tab === 'share' && <ShareView prefill={sharePrefill} />}
+        {tab === 'generator' && <GeneratorView onSave={setSaveTarget} onShare={shareGenerated} />}
+        {tab === 'vault' && <VaultView onShare={shareEntry} />}
+        {tab === 'share' && (
+          <ShareView key={sharePrefill?.fromVault ? 'entry' : 'own'} prefill={sharePrefill?.secret} />
+        )}
         {tab === 'watermark' && <WatermarkView />}
         {tab === 'settings' && <SettingsView />}
       </AppShell>
