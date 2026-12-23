@@ -132,6 +132,9 @@
   font-size: var(--text-sm);
   color: var(--ink);
   min-height: 2rem;
+  /* The symbols label lists every one of them, without a space to break at. */
+  text-align: left;
+  overflow-wrap: anywhere;
 }
 
 .switch:disabled {
@@ -432,4 +435,47 @@
   color: var(--muted);
   font-size: var(--text-sm);
   max-width: 32ch;
+}
+
+/* ── Touch screens ──────────────────────────────────────────────────── */
+
+@media (pointer: coarse) {
+  /* Below 16px, iOS zooms the page in on focus and leaves it there. */
+  .field input,
+  .field select,
+  .field textarea,
+  .share__link-row input {
+    font-size: 1rem;
+  }
+
+  .btn,
+  .icon-btn,
+  .switch,
+  .tabs__tab,
+  .segmented__option {
+    min-height: 2.5rem;
+  }
+
+  .icon-btn {
+    width: 2.5rem;
+  }
+
+  .field input.has-reveal {
+    padding-right: 3rem;
+  }
+}
+
+/* ── Update notice ──────────────────────────────────────────────────── */
+
+.update {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  font-size: var(--text-sm);
 }

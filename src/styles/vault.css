@@ -44,6 +44,7 @@
 .entry__label {
   font-weight: 600;
   font-size: var(--text-sm);
+  overflow-wrap: anywhere;
 }
 
 .entry__meta {
