@@ -10,6 +10,7 @@ import { Dialog } from '../ui/Dialog'
 import { InlineWarning } from '../ui/InlineWarning'
 import { PasswordInput } from '../ui/TextInput'
 import { DownloadIcon, KeyIcon, UploadIcon } from '../ui/icons'
+import { StoredVaultDownload } from './StoredVaultDownload'
 
 export function VaultToolbarExtras() {
   const vault = useVault()
@@ -130,6 +131,11 @@ export function VaultToolbarExtras() {
               : '.'}{' '}
             The imported file's master password becomes your master password.
           </InlineWarning>
+          {entryCount > 0 && (
+            <div>
+              <StoredVaultDownload label="Download a backup first" />
+            </div>
+          )}
           <PasswordInput
             label="Master password of the imported file"
             value={importPassword}
