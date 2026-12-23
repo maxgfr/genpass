@@ -11,10 +11,13 @@ function cancelPendingClear(): void {
   }
 }
 
-/** Must be called synchronously inside the user gesture (Safari). */
+/** Must be called synchronously inside the user gesture (Safari). Once the text
+ *  is in the clipboard, a clear planned for what was there before is dropped. */
 export async function copyText(text: string): Promise<boolean> {
+  const planned = pendingClear
   try {
     await navigator.clipboard.writeText(text)
+    if (pendingClear === planned) cancelPendingClear()
     return true
   } catch {
     return false

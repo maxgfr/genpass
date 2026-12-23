@@ -23,6 +23,22 @@ describe('copyText', () => {
     expect(writeText).toHaveBeenCalledWith('secret')
   })
 
+  it('is not wiped by the clear planned for an earlier secret', async () => {
+    await copyWithAutoClear('password', 30_000).done
+    await vi.advanceTimersByTimeAsync(10_000)
+    await copyText('share link')
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(writeText.mock.calls.map(([t]) => t)).toEqual(['password', 'share link'])
+  })
+
+  it('that fails leaves the earlier secret to be cleared', async () => {
+    await copyWithAutoClear('password', 30_000).done
+    writeText.mockRejectedValueOnce(new Error('denied'))
+    await copyText('share link')
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(writeText).toHaveBeenLastCalledWith('')
+  })
+
   it('resolves false when the clipboard rejects', async () => {
     writeText.mockRejectedValueOnce(new Error('denied'))
     await expect(copyText('secret')).resolves.toBe(false)
