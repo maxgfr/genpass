@@ -204,6 +204,28 @@ describe('WatermarkView — processing', () => {
     expect(screen.getByText(/ready to watermark/i)).toBeTruthy()
   })
 
+  it('does not offer a file written with the watermark as it was before a change', async () => {
+    const { watermarkPdf } = await import('../../lib/pdfWatermark')
+    let finish = () => {}
+    vi.mocked(watermarkPdf).mockImplementationOnce(
+      () => new Promise((resolve) => (finish = () => resolve(new Uint8Array([1])))),
+    )
+    const user = setupUser()
+    render(<WatermarkView />)
+    await add(user, pdfFile(), pdfFile('second.pdf'))
+    await screen.findByText('second.pdf')
+    await user.click(screen.getByRole('button', { name: /apply watermark/i }))
+    await waitFor(() => expect(watermarkPdf).toHaveBeenCalledTimes(1))
+    await user.type(screen.getByLabelText(/watermark text/i), '!')
+    finish()
+
+    // The second file, written after the change, carries the new text.
+    await waitFor(() => expect(screen.getAllByRole('button', { name: /^download$/i })).toHaveLength(1))
+    expect(vi.mocked(watermarkPdf).mock.calls[1]![1].text).toBe('CONFIDENTIAL!')
+    const first = screen.getByText('report.pdf').closest('li')!
+    expect(within(first).getByText(/ready to watermark/i)).toBeTruthy()
+  })
+
   it('reports one file failing without stopping the batch', async () => {
     const { watermarkPdf } = await import('../../lib/pdfWatermark')
     vi.mocked(watermarkPdf).mockRejectedValueOnce(new Error('This PDF is password-protected.'))

@@ -133,6 +133,20 @@ describe('watermarkPdf', () => {
     }
   })
 
+  it('covers the part of the page a reader shows, wherever its box starts', async () => {
+    const doc = await PDFDocument.create()
+    const page = doc.addPage([1000, 1000])
+    page.setCropBox(500, 600, 400, 300)
+    const source = await doc.save()
+    const out = await contentOf(await watermarkPdf(source, config({ layout: 'single', angleDeg: 0 })))
+    const [, x, y] = /1 0 0? ?-?0? ?1 (\S+) (\S+) Tm/.exec(out)!
+    // One stamp, centred in the crop box: it starts left of 700, on the line of 750.
+    expect(Number(x)).toBeGreaterThan(500)
+    expect(Number(x)).toBeLessThan(700)
+    expect(Math.abs(Number(y) - 750)).toBeLessThan(20)
+    expect((await readPdfInfo(source)).first).toEqual({ width: 400, height: 300 })
+  })
+
   it('reports a password-protected PDF as such, not as a generic failure', async () => {
     // pdf-lib refuses any document carrying /Encrypt in its trailer.
     const doc = await PDFDocument.create({ updateMetadata: false })

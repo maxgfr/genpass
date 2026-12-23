@@ -1,3 +1,4 @@
+import type { PDFPage } from 'pdf-lib'
 import { fontSizeFor, watermarkPlacements, type WatermarkConfig } from './watermark'
 
 /**
@@ -114,6 +115,21 @@ async function load(bytes: Uint8Array) {
   }
 }
 
+/**
+ * The part of the page a reader shows: its crop box, inside the media box.
+ * Neither has to start at 0,0, and scanners and print shops often write ones
+ * that do not.
+ */
+function visibleBox(page: PDFPage): { x: number; y: number; width: number; height: number } {
+  const media = page.getMediaBox()
+  const crop = page.getCropBox()
+  const x = Math.max(media.x, crop.x)
+  const y = Math.max(media.y, crop.y)
+  const width = Math.min(media.x + media.width, crop.x + crop.width) - x
+  const height = Math.min(media.y + media.height, crop.y + crop.height) - y
+  return width > 0 && height > 0 ? { x, y, width, height } : media
+}
+
 export interface PdfInfo {
   pageCount: number
   /** Page 1's visible size, with any /Rotate already applied. */
@@ -124,7 +140,7 @@ export interface PdfInfo {
 export async function readPdfInfo(bytes: Uint8Array): Promise<PdfInfo> {
   const doc = await load(bytes)
   const page = doc.getPage(0)
-  const { width, height } = page.getSize()
+  const { width, height } = visibleBox(page)
   const rotation = ((page.getRotation().angle % 360) + 360) % 360
   const quarterTurn = rotation === 90 || rotation === 270
   return {
@@ -143,15 +159,15 @@ export async function watermarkPdf(bytes: Uint8Array, cfg: WatermarkConfig): Pro
   const color = rgb(r, g, b)
 
   for (const page of doc.getPages()) {
-    const size = page.getSize()
+    const box = visibleBox(page)
     // A scanned page often carries /Rotate 90. Lay the watermark out against
     // what the reader shows, then undo the turn when placing it, so the text
     // reads horizontally on screen rather than up the side of the page.
     const rotation = ((page.getRotation().angle % 360) + 360) % 360
     const quarterTurn = rotation === 90 || rotation === 270
     const visible = quarterTurn
-      ? { width: size.height, height: size.width }
-      : { width: size.width, height: size.height }
+      ? { width: box.height, height: box.width }
+      : { width: box.width, height: box.height }
 
     const fontSize = fontSizeFor(cfg, visible.width, visible.height)
     const text = { width: font.widthOfTextAtSize(cfg.text, fontSize), height: fontSize }
@@ -178,8 +194,8 @@ export async function watermarkPdf(bytes: Uint8Array, cfg: WatermarkConfig): Pro
       // all-caps stamp sits half that above the baseline.
       const dy = -fontSize * 0.36
       page.drawText(cfg.text, {
-        x: centre.x + dx * Math.cos(radians) - dy * Math.sin(radians),
-        y: centre.y + dx * Math.sin(radians) + dy * Math.cos(radians),
+        x: box.x + centre.x + dx * Math.cos(radians) - dy * Math.sin(radians),
+        y: box.y + centre.y + dx * Math.sin(radians) + dy * Math.cos(radians),
         size: fontSize,
         font,
         color,

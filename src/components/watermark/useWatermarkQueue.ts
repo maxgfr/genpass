@@ -89,6 +89,8 @@ export function useWatermarkQueue(cfg: WatermarkConfig) {
   const [announcement, setAnnouncement] = useState('')
   const jobsRef = useRef<WatermarkJob[]>([])
   jobsRef.current = jobs
+  const cfgRef = useRef(cfg)
+  cfgRef.current = cfg
 
   const patch = useCallback((id: string, changes: Partial<WatermarkJob>) => {
     setJobs((current) => current.map((job) => (job.id === id ? { ...job, ...changes } : job)))
@@ -163,12 +165,19 @@ export function useWatermarkQueue(cfg: WatermarkConfig) {
     // Strictly sequential: a 12 MP photo is ~100 MB of live buffers while it is
     // being processed, and running a batch in parallel multiplies that by the
     // batch size for no gain — encode and decode are already off-thread.
-    for (const [index, job] of pending.entries()) {
+    for (const [index, { id }] of pending.entries()) {
+      // As it is now: the watermark or the format may have changed, or the file
+      // been removed, since the button was pressed.
+      const job = jobsRef.current.find((candidate) => candidate.id === id)
+      if (!job) continue
+      const cfg = cfgRef.current
       patch(job.id, { status: 'processing', error: undefined })
       setAnnouncement(`Watermarking ${index + 1} of ${pending.length}.`)
       try {
         const output = await runJob(job, cfg)
-        patch(job.id, { status: 'done', output })
+        // Changed while this file was being written: it goes back to the queue.
+        if (cfgRef.current === cfg) patch(job.id, { status: 'done', output })
+        else patch(job.id, { status: 'queued' })
         done += 1
       } catch (err) {
         patch(job.id, { status: 'error', error: messageFor(err) })
@@ -180,7 +189,7 @@ export function useWatermarkQueue(cfg: WatermarkConfig) {
     setAnnouncement(
       `${done} of ${pending.length} watermarked` + (failed > 0 ? `, ${failed} failed` : '') + '.',
     )
-  }, [cfg, patch, running])
+  }, [patch, running])
 
   const download = useCallback((id: string) => {
     const job = jobsRef.current.find((candidate) => candidate.id === id)
