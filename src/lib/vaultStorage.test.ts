@@ -1,5 +1,5 @@
-import { IDBFactory } from 'fake-indexeddb'
-import { describe, expect, it } from 'vitest'
+import { IDBFactory, IDBObjectStore } from 'fake-indexeddb'
+import { describe, expect, it, vi } from 'vitest'
 import { memoryStorage, storeRawVault } from '../test/helpers'
 import {
   StorageError,
@@ -122,5 +122,21 @@ describe('vaultStorage', () => {
       indexedDb: null,
       localStorage: '{corrupt',
     })
+  })
+
+  it('does not claim a save that the previous IndexedDB record would hide', async () => {
+    const b = backends()
+    await saveVaultFile(file, b)
+    const put = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(() => {
+      throw new DOMException('disk full', 'QuotaExceededError')
+    })
+    try {
+      const newer = { ...file, ciphertext: toBase64(new Uint8Array([9, 9, 9])) }
+      await expect(saveVaultFile(newer, b)).rejects.toThrow(StorageError)
+    } finally {
+      put.mockRestore()
+    }
+    expect(b.storage.getItem(VAULT_STORAGE_KEY)).toBeNull()
+    expect(await loadVaultFile(b)).toEqual(file)
   })
 })

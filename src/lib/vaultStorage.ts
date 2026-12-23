@@ -125,6 +125,10 @@ export async function loadVaultFile(backends?: VaultBackends): Promise<Encrypted
   return parseVaultFile(raw)
 }
 
+function notSaved(reason: unknown): StorageError {
+  return new StorageError(`Could not persist the vault: ${reason instanceof Error ? reason.message : String(reason)}`)
+}
+
 export async function saveVaultFile(file: EncryptedVaultFile, backends?: VaultBackends): Promise<void> {
   const { idb, storage } = resolve(backends)
   const raw = serializeVault(file)
@@ -135,13 +139,16 @@ export async function saveVaultFile(file: EncryptedVaultFile, backends?: VaultBa
       return
     } catch (cause) {
       idbError = cause
+      // IndexedDB still holds the previous vault, and loading reads it first:
+      // a newer copy in localStorage would look saved and be ignored.
+      const { indexedDb } = await readStoredVaultCopies({ idb, storage })
+      if (indexedDb !== null) throw notSaved(cause)
     }
   }
   try {
     storage.setItem(VAULT_STORAGE_KEY, raw)
   } catch (cause) {
-    const reason = idbError ?? cause
-    throw new StorageError(`Could not persist the vault: ${reason instanceof Error ? reason.message : String(reason)}`)
+    throw notSaved(idbError ?? cause)
   }
 }
 
