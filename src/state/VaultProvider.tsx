@@ -47,6 +47,14 @@ export class VaultChangedError extends Error {
   }
 }
 
+/** There is no stored vault any more: saving would bring back what was erased. */
+export class VaultErasedError extends VaultChangedError {
+  constructor() {
+    super('The vault was erased in another tab: nothing was saved.')
+    this.name = 'VaultErasedError'
+  }
+}
+
 /** One tab at a time between reading the stored vault and writing it back. */
 function exclusive<T>(run: () => Promise<T>): Promise<T> {
   const locks = globalThis.navigator?.locks
@@ -62,7 +70,8 @@ async function latestEntries(key: VaultKey, known: EncryptedVaultFile, entries: 
       'Nothing was saved: another copy of the vault was found on this device. Lock the vault here to choose between them.',
     )
   })
-  if (!stored || stored.ciphertext === known.ciphertext) return entries
+  if (!stored) throw new VaultErasedError()
+  if (stored.ciphertext === known.ciphertext) return entries
   if (stored.salt !== key.salt) throw new VaultChangedError()
   try {
     return (await openWithKey(key, stored)).entries
@@ -204,7 +213,13 @@ export function VaultProvider({ children }: VaultProviderProps) {
       if (state.status !== 'locked') throw new Error('Vault is not locked')
       let file = state.file
       try {
-        file = (await loadVaultFile()) ?? state.file
+        const stored = await loadVaultFile()
+        if (!stored) {
+          setHasOtherCopy(false)
+          dispatch({ type: 'ERASED' })
+          throw new VaultErasedError()
+        }
+        file = stored
       } catch (err) {
         if (err instanceof VaultConflictError) setProblem('conflict')
         // Refused for now: the vault as loaded still opens, to be read.
@@ -274,7 +289,9 @@ export function VaultProvider({ children }: VaultProviderProps) {
       if (state.status !== 'unlocked') throw new Error('Vault is locked')
       // Verify the current password against the stored file before rekeying.
       const { key, file, entries } = await exclusive(async () => {
-        const check = await openVault((await loadVaultFile()) ?? state.file, current)
+        const stored = await loadVaultFile()
+        if (!stored) throw new VaultErasedError()
+        const check = await openVault(stored, current)
         check.key.key.fill(0)
         const { entries } = check.payload
         const key = await newVaultKey(next)
@@ -313,7 +330,8 @@ export function VaultProvider({ children }: VaultProviderProps) {
   }, [setKey])
 
   const eraseVault = useCallback(async () => {
-    await clearVault()
+    // Not between another tab's reading and writing: it would write it all back.
+    await exclusive(() => clearVault())
     setKey(null)
     setProblem(null)
     setHasOtherCopy(false)

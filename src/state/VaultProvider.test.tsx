@@ -191,6 +191,31 @@ describe('VaultProvider', () => {
       expect(labels(api)).toEqual(['From A', 'From B'])
     })
 
+    it('does not bring back a vault the other tab erased', async () => {
+      renderVault()
+      await status('uninitialized')
+      await act(() => api.createVault('pw'))
+      await act(() => api.addEntry({ label: 'Erased', password: '1' }))
+      await openOtherTab()
+      await act(() => other.unlock('pw'))
+      await act(() => api.eraseVault())
+
+      await act(async () => {
+        await expect(other.addEntry({ label: 'Late', password: '2' })).rejects.toThrow(/erased in another tab/)
+      })
+      await act(async () => {
+        await expect(other.changeMasterPassword('pw', 'new-pw')).rejects.toThrow(/erased in another tab/)
+      })
+      expect(await storedVault()).toBeNull()
+
+      act(() => other.lock())
+      await act(async () => {
+        await expect(other.unlock('pw')).rejects.toThrow(/erased in another tab/)
+      })
+      expect(other.state.status).toBe('uninitialized')
+      expect(await storedVault()).toBeNull()
+    })
+
     it('does not create a vault over the one the other tab created', async () => {
       renderVault()
       await status('uninitialized')

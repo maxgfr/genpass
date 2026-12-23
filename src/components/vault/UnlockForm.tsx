@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { VaultDecryptError } from '../../lib/vaultCrypto'
-import { useVault } from '../../state/VaultProvider'
+import { useToasts } from '../../state/useToasts'
+import { VaultErasedError, useVault } from '../../state/VaultProvider'
 import { Button } from '../ui/Button'
 import { PasswordInput } from '../ui/TextInput'
 import { UnlockIcon } from '../ui/icons'
@@ -11,6 +12,7 @@ interface UnlockFormProps {
 
 export function UnlockForm({ onUnlocked }: UnlockFormProps) {
   const { unlock } = useVault()
+  const { toast } = useToasts()
   const [password, setPassword] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -26,6 +28,8 @@ export function UnlockForm({ onUnlocked }: UnlockFormProps) {
       onUnlocked?.()
     } catch (err) {
       setPassword('')
+      // This form is gone, replaced by the one that creates a vault: say why.
+      if (err instanceof VaultErasedError) toast('The vault was erased in another tab.', 'error')
       setError(
         err instanceof VaultDecryptError
           ? 'Wrong master password, or the vault data is corrupted.'

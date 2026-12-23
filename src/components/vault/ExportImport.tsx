@@ -4,7 +4,7 @@ import { vaultBackupFilename } from '../../lib/vaultBackup'
 import { VaultDecryptError } from '../../lib/vaultCrypto'
 import { VaultFormatError, VaultVersionError } from '../../lib/vaultFormat'
 import { useToasts } from '../../state/useToasts'
-import { useVault } from '../../state/VaultProvider'
+import { VaultChangedError, useVault } from '../../state/VaultProvider'
 import { Button } from '../ui/Button'
 import { Dialog } from '../ui/Dialog'
 import { InlineWarning } from '../ui/InlineWarning'
@@ -89,7 +89,11 @@ export function VaultToolbarExtras() {
       toast('Master password changed')
     } catch (err) {
       setChangeError(
-        err instanceof VaultDecryptError ? 'The current master password is wrong.' : 'Could not change the password.',
+        err instanceof VaultDecryptError
+          ? 'The current master password is wrong.'
+          : err instanceof VaultChangedError
+            ? err.message
+            : 'Could not change the password.',
       )
     } finally {
       setChangeBusy(false)
