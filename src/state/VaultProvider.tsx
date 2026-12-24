@@ -358,6 +358,10 @@ export function VaultProvider({ children }: VaultProviderProps) {
       }
       await saveVaultFile(file)
     })
+    if (state.status === 'unlocked' && keyRef.current === null) {
+      key.key.fill(0) // locked meanwhile: the imported file's password opens it
+      return
+    }
     setKey(key)
     dispatch({ type: 'REPLACED', file, entries: payload.entries })
   }, [state, setKey])

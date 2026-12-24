@@ -129,6 +129,23 @@ describe('VaultProvider', () => {
     expect(parseVaultFile((await storedVault())!)).toEqual(parseVaultFile(blob))
   })
 
+  it('a lock during an import stays: the imported vault is stored, not opened', async () => {
+    renderVault()
+    await status('uninitialized')
+    await act(() => api.createVault('pw-a'))
+    const imported = serializeVault(
+      await sealVault({ entries: [{ id: '1', label: 'Imported', password: 'p', createdAt: 1, updatedAt: 1 }] }, 'pw-b'),
+    )
+    await act(async () => {
+      const importing = api.importReplace(imported, 'pw-b')
+      api.lock()
+      await importing
+    })
+    await status('locked')
+    await act(() => api.unlock('pw-b'))
+    expect(api.state.status === 'unlocked' && api.state.entries.map((e) => e.label)).toEqual(['Imported'])
+  })
+
   it('import with a wrong password leaves the existing vault untouched', async () => {
     renderVault()
     await status('uninitialized')
