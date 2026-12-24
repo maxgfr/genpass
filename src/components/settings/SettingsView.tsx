@@ -176,6 +176,7 @@ export function SettingsView() {
               {entryCount !== null && entryCount > 0
                 ? ` and the ${entryCount} ${entryCount === 1 ? 'password' : 'passwords'} saved in it`
                 : ' and every password saved in it'}
+              {vault.hasOtherCopy && ', as well as the other copy of the vault kept on this device'}
               . There is no undo and nothing can be recovered afterwards.
             </InlineWarning>
             {vault.unsupportedVersion !== null && (

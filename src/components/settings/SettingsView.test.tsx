@@ -4,7 +4,8 @@ import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { SETTINGS_STORAGE_KEY } from '../../lib/settings'
 import { sealVault } from '../../lib/vaultCrypto'
-import { saveVaultFile } from '../../lib/vaultStorage'
+import { serializeVault } from '../../lib/vaultFormat'
+import { VAULT_STORAGE_KEY, saveVaultFile, settleVaultCopies } from '../../lib/vaultStorage'
 import { SettingsProvider } from '../../state/SettingsProvider'
 import { ToastProvider } from '../../state/useToasts'
 import { VaultProvider } from '../../state/VaultProvider'
@@ -155,6 +156,19 @@ describe('SettingsView', () => {
 
     expect(await screen.findByText(/vault erased/i)).toBeTruthy()
     expect(await storedVault()).toBeNull()
+  })
+
+  it('says that the other stored copy is erased too', async () => {
+    const user = userEvent.setup()
+    await saveVaultFile(await sealVault({ entries: [] }, 'pw-a'))
+    localStorage.setItem(VAULT_STORAGE_KEY, serializeVault(await sealVault({ entries: [] }, 'pw-b')))
+    await settleVaultCopies('indexedDb')
+    renderSettings()
+
+    const trigger = (await screen.findByRole('button', { name: 'Erase vault…' })) as HTMLButtonElement
+    await waitFor(() => expect(trigger.disabled).toBe(false))
+    await user.click(trigger)
+    expect(within(screen.getByRole('dialog')).getByText(/other copy of the vault kept on this device/i)).toBeTruthy()
   })
 
   it('keeps a vault from another version, says it is not damaged, and still needs the typed word', async () => {
