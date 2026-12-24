@@ -116,6 +116,37 @@ describe('import', () => {
     expect(screen.getByRole('button', { name: /download a backup first/i })).toBeTruthy()
   })
 
+  it('does not delete what another tab saved after the warning was shown, without a new one', async () => {
+    renderVault()
+    const user = await createUnlockedVault()
+    const backup = (await api.exportBlob())!.json
+    let other!: ReturnType<typeof useVault>
+    function OtherTab() {
+      other = useVault()
+      return null
+    }
+    render(
+      <VaultProvider>
+        <OtherTab />
+      </VaultProvider>,
+    )
+    await waitFor(() => expect(other.state.status).toBe('locked'))
+    await act(() => other.unlock('a-long-master-pw'))
+
+    await user.upload(screen.getByLabelText(/import vault file/i), new File([backup], 'v.json', { type: 'application/json' }))
+    await user.type(screen.getByLabelText(/master password of the imported file/i), 'a-long-master-pw')
+    await act(() => other.addEntry({ label: 'Saved meanwhile', password: 'pw!' }))
+    await user.click(screen.getByRole('button', { name: /replace vault/i }))
+    expect(await screen.findByText(/another tab saved to this vault/i)).toBeTruthy()
+    expect(await screen.findByText(/your 1 existing entry will be deleted/i)).toBeTruthy()
+    expect(api.state.status === 'unlocked' && api.state.entries.map((e) => e.label)).toEqual(['Saved meanwhile'])
+
+    // Confirmed again, now that the count is right.
+    await user.click(screen.getByRole('button', { name: /replace vault/i }))
+    await screen.findByText(/vault imported/i)
+    expect(api.state.status === 'unlocked' && api.state.entries).toEqual([])
+  })
+
   it('rejects a non-vault file with a clear message', async () => {
     renderVault()
     const user = await createUnlockedVault()

@@ -55,6 +55,15 @@ export class VaultErasedError extends VaultChangedError {
   }
 }
 
+/** Another tab saved to the vault an import is about to replace: what was
+ *  announced as deleted is not what would be. */
+export class VaultOutdatedError extends Error {
+  constructor() {
+    super('Another tab saved to this vault: nothing was imported.')
+    this.name = 'VaultOutdatedError'
+  }
+}
+
 /** One tab at a time between reading the stored vault and writing it back. */
 function exclusive<T>(run: () => Promise<T>): Promise<T> {
   const locks = globalThis.navigator?.locks
@@ -338,15 +347,20 @@ export function VaultProvider({ children }: VaultProviderProps) {
     const { key, payload } = await openVault(file, password)
     assertVaultPayload(payload) // before anything is replaced
     await exclusive(async () => {
-      await loadVaultFile().catch((err: unknown) => {
+      const stored = await loadVaultFile().catch((err: unknown) => {
         // The other copy is not the vault this replaces.
         if (err instanceof VaultConflictError) throw err
+        return null
       })
+      const known = state.status === 'unlocked' ? state.file : null
+      if (stored && known && stored.salt === known.salt && stored.ciphertext !== known.ciphertext) {
+        throw new VaultOutdatedError()
+      }
       await saveVaultFile(file)
     })
     setKey(key)
     dispatch({ type: 'REPLACED', file, entries: payload.entries })
-  }, [setKey])
+  }, [state, setKey])
 
   const eraseVault = useCallback(async () => {
     // Not between another tab's reading and writing: it would write it all back.

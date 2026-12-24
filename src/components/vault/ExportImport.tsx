@@ -4,7 +4,7 @@ import { vaultBackupFilename } from '../../lib/vaultBackup'
 import { VaultDecryptError } from '../../lib/vaultCrypto'
 import { VaultFormatError, VaultVersionError } from '../../lib/vaultFormat'
 import { useToasts } from '../../state/useToasts'
-import { VaultChangedError, useVault } from '../../state/VaultProvider'
+import { VaultChangedError, VaultOutdatedError, useVault } from '../../state/VaultProvider'
 import { Button } from '../ui/Button'
 import { Dialog } from '../ui/Dialog'
 import { InlineWarning } from '../ui/InlineWarning'
@@ -67,7 +67,10 @@ export function VaultToolbarExtras() {
       else if (err instanceof VaultFormatError) setImportError('This file is not a genpass vault export.')
       else if (err instanceof VaultDecryptError)
         setImportError('Wrong master password for this file, or the file is corrupted.')
-      else setImportError('Could not import the file.')
+      else if (err instanceof VaultOutdatedError) {
+        setImportError('Another tab saved to this vault. Check what will be deleted, then confirm again.')
+        vault.refresh().catch(() => setCountUnknown(true))
+      } else setImportError('Could not import the file.')
     } finally {
       setImportBusy(false)
     }
