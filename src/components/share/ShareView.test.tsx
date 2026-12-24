@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createShareFragment, openShare, parseShareFragment } from '../../lib/share'
@@ -119,6 +119,21 @@ describe('ShareView — encrypted link mode', () => {
     expect(input.value).toMatch(/^[A-Z][a-z]+(-[A-Z][a-z]+){4}$/)
     // Revealed so the sender can read it and pass it along.
     expect(input.type).toBe('text')
+  })
+
+  it('never shows a link made before the passphrase was typed', async () => {
+    const user = userEvent.setup()
+    renderShare('MySecret!42')
+    const button = screen.getByRole('button', { name: /create encrypted link/i })
+    // Changed while the link is being made: it opens without the passphrase.
+    fireEvent.click(button)
+    fireEvent.change(screen.getByLabelText(/^passphrase/i), { target: { value: 'sesame' } })
+    await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(false))
+    expect(screen.queryByRole('textbox', { name: /share link/i })).toBeNull()
+
+    await user.click(button)
+    const link = (await screen.findByRole('textbox', { name: /share link/i })) as HTMLInputElement
+    expect(parseShareFragment(new URL(link.value).hash)!.needsPassphrase).toBe(true)
   })
 
   it('accepts any passphrase length (no minimum)', async () => {

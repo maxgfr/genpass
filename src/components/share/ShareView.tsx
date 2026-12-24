@@ -1,4 +1,4 @@
-import { useId, useState, type FormEvent } from 'react'
+import { useId, useRef, useState, type FormEvent } from 'react'
 import '../../styles/share.css'
 import { copyText } from '../../lib/clipboard'
 import { downloadBlob } from '../../lib/download'
@@ -44,17 +44,25 @@ export function ShareView({ prefill }: ShareViewProps) {
   const [link, setLink] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
 
+  // What a link is made of can change while it is being made: it is then not shown.
+  const inputs = useRef(0)
+  const dropLink = () => {
+    inputs.current++
+    setLink(null)
+  }
+
   const generateSharePassphrase = () => {
     setPassphrase(generatePassphrase(settings.passphrase, getWordlist()))
     // Reveal it: the sender has to read it to hand it to the recipient.
     setPassRevealed(true)
-    setLink(null)
+    dropLink()
   }
 
   const createLink = async (e: FormEvent) => {
     e.preventDefault()
     if (!text) return
     setBusy(true)
+    const made = inputs.current
     try {
       const fragment = await createShareFragment(
         {
@@ -64,7 +72,7 @@ export function ShareView({ prefill }: ShareViewProps) {
         },
         passphrase || null,
       )
-      setLink(buildShareUrl(fragment))
+      if (inputs.current === made) setLink(buildShareUrl(fragment))
     } finally {
       setBusy(false)
     }
@@ -83,7 +91,7 @@ export function ShareView({ prefill }: ShareViewProps) {
           value={mode}
           onChange={(next) => {
             setMode(next)
-            setLink(null)
+            dropLink()
           }}
           options={[
             { value: 'qr', label: 'QR code' },
@@ -102,7 +110,7 @@ export function ShareView({ prefill }: ShareViewProps) {
             value={text}
             onChange={(e) => {
               setText(e.target.value)
-              setLink(null)
+              dropLink()
             }}
             placeholder={mode === 'qr' ? 'Any text, URL, or Wi-Fi code…' : 'The password or secret to share…'}
             spellCheck={false}
@@ -144,7 +152,7 @@ export function ShareView({ prefill }: ShareViewProps) {
               value={label}
               onChange={(e) => {
                 setLabel(e.target.value)
-                setLink(null)
+                dropLink()
               }}
               placeholder="e.g. Wi-Fi password"
             />
@@ -153,7 +161,7 @@ export function ShareView({ prefill }: ShareViewProps) {
               value={passphrase}
               onChange={(e) => {
                 setPassphrase(e.target.value)
-                setLink(null)
+                dropLink()
               }}
               hint="With a passphrase, the link alone is useless — tell the recipient the passphrase over a different channel."
               revealed={passRevealed}
@@ -169,7 +177,7 @@ export function ShareView({ prefill }: ShareViewProps) {
               value={expiryMs}
               onChange={(e) => {
                 setExpiryMs(Number(e.target.value))
-                setLink(null)
+                dropLink()
               }}
               hint="Checked on the opening device when the link is used — this app will refuse to reveal the secret after the deadline, but it cannot destroy copies of a link that has already been shared."
             >
