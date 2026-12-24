@@ -9,6 +9,8 @@ vault encrypted with a master password, and can share a secret through an encryp
 code. There is no backend, no account, no telemetry, and no network call: the app is a static page
 that works fully offline once loaded (installable as a PWA).
 
+[![Demo: a password then a six-word passphrase are generated, saved in the encrypted vault and shared with an encrypted link that another person opens](docs/demo.webp)](https://genpass.maxgfr.fr/)
+
 ## Features
 
 - **Generator** — uppercase / lowercase / digits / symbols toggles, length slider (8–64),
