@@ -23,6 +23,8 @@ export function useAutoLock(enabled: boolean, delayMs: number, onLock: () => voi
 
     const reset = () => {
       const now = Date.now()
+      // After a sleep, the key that wakes the computer can come before the timer.
+      if (now >= deadline) return checkNow()
       if (now - lastReset < RESET_THROTTLE_MS) return
       lastReset = now
       deadline = now + delayMs

@@ -46,6 +46,16 @@ describe('useAutoLock', () => {
     expect(onLock).toHaveBeenCalledTimes(1)
   })
 
+  it('activity after the deadline does not put the lock off, when a sleep held the timer back', () => {
+    const onLock = vi.fn()
+    renderHook(() => useAutoLock(true, DELAY, onLock))
+    // The computer slept past the deadline: the key that wakes it comes first.
+    vi.setSystemTime(Date.now() + DELAY + 60_000)
+    window.dispatchEvent(new Event('keydown'))
+    vi.advanceTimersByTime(2_000)
+    expect(onLock).toHaveBeenCalledTimes(1)
+  })
+
   it('tears down listeners and timer on unmount', () => {
     const onLock = vi.fn()
     const { unmount } = renderHook(() => useAutoLock(true, DELAY, onLock))
