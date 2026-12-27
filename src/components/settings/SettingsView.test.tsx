@@ -189,6 +189,26 @@ describe('SettingsView', () => {
     expect(await storedVault()).toBe(older)
   })
 
+  it('asks again before it erases what another tab saved while the dialog was open', async () => {
+    const user = userEvent.setup()
+    await saveVaultFile(await sealVault({ entries: [] }, 'a-master-pw'))
+    renderSettings()
+    const trigger = (await screen.findByRole('button', { name: 'Erase vault…' })) as HTMLButtonElement
+    await waitFor(() => expect(trigger.disabled).toBe(false))
+    await user.click(trigger)
+    await user.type(screen.getByLabelText(/type "erase" to confirm/i), 'erase')
+    await saveVaultFile(await sealVault({ entries: [] }, 'a-master-pw'))
+    const saved = await storedVault()
+    await user.click(screen.getByRole('button', { name: /erase vault forever/i }))
+    expect(await screen.findByText(/nothing was erased/i)).toBeTruthy()
+    expect(await storedVault()).toBe(saved)
+
+    await user.type(screen.getByLabelText(/type "erase" to confirm/i), 'erase')
+    await user.click(screen.getByRole('button', { name: /erase vault forever/i }))
+    expect(await screen.findByText('Vault erased')).toBeTruthy()
+    expect(await storedVault()).toBeNull()
+  })
+
   it('erases a vault kept on a storage only once its last changes are there, and as they were sent', async () => {
     const user = userEvent.setup()
     let sent!: (vault: string | undefined) => void

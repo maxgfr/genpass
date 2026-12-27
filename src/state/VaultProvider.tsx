@@ -149,10 +149,11 @@ export interface VaultApi {
    *  default, as this tab knows it. */
   importReplace: (json: string, password: string, revision?: string | null) => Promise<void>
   /** Destructive reset: deletes the stored vault and every entry in it, and
-   *  forgets the storage it is synced with (the copy there stays). With `sent`,
-   *  the vault as that storage has it, only as long as it is still that one.
+   *  forgets the storage it is synced with (the copy there stays). With `shown`,
+   *  the vault as stored when the erasure was asked for, or as that storage
+   *  has it, only as long as it is still that one.
    *  The only way out of a forgotten master password or a damaged blob. */
-  eraseVault: (sent?: string) => Promise<void>
+  eraseVault: (shown?: string | null) => Promise<void>
 }
 
 const VaultContext = createContext<VaultApi | null>(null)
@@ -378,7 +379,7 @@ export function VaultProvider({ children }: VaultProviderProps) {
     const held = keyRef.current
     const own = held && { key: held.key.slice(), salt: held.salt }
     const replace = async () => {
-      const file = parseVaultFile(json)
+      let file = parseVaultFile(json)
       const { key, payload } = await openVault(file, password)
       assertVaultPayload(payload) // before anything is replaced
       const synced = await exclusive(async () => {
@@ -390,6 +391,15 @@ export function VaultProvider({ children }: VaultProviderProps) {
         if ((stored?.ciphertext ?? null) !== revision) throw new VaultOutdatedError()
         // Of a vault that is not open here, it is of no use any more.
         const syncKey = own && (await moveSyncKey(own, key, await readSyncKey()))
+        if (syncKey && stored && sync.isSetUp()) {
+          // What it brings back or changes is dated now: as it was, a deletion on another device would win over it.
+          const here = openWithKey(own, stored).then(({ entries }) => entries.map((entry) => JSON.stringify(entry)))
+          const known = new Set(await here.catch(() => []))
+          payload.entries = payload.entries.map((entry) =>
+            known.has(JSON.stringify(entry)) ? entry : { ...entry, updatedAt: Date.now() },
+          )
+          file = await sealWithKey(key, payload)
+        }
         await saveVaultFile(file, undefined, syncKey)
         return syncKey !== null
       })
@@ -406,9 +416,9 @@ export function VaultProvider({ children }: VaultProviderProps) {
     sync.changed()
   }, [state, setKey])
 
-  const eraseVault = useCallback(async (sent?: string) => {
+  const eraseVault = useCallback(async (shown?: string | null) => {
     const check = async () => {
-      if (sent !== undefined && (await loadVaultRaw()) !== sent) throw new VaultOutdatedError()
+      if (shown !== undefined && (await loadVaultRaw()) !== shown) throw new VaultOutdatedError()
     }
     await check()
     // First: what it keeps here holds passwords too. When it cannot be erased, nothing is.

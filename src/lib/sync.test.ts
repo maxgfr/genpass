@@ -214,6 +214,32 @@ test('before an erase: sent means that nothing was left out, nor saved meanwhile
   expect(await sendLatest()).toBeUndefined()
 })
 
+test('before an erase: nothing goes by itself when syncing by itself is off', async () => {
+  await save(entry('a'), entry('b'))
+  const keep = await connect()
+  await keep.setAuto(false)
+  await save(entry('a'))
+  expect(await sendLatest()).toBeUndefined()
+  await done(phoneKeep.sync())
+  expect([...phone.keys()].sort()).toEqual(['entries/a', 'entries/b'])
+})
+
+test('a key stored without a word of the copies set aside, when there is none, still holds', async () => {
+  await save(entry('a'), entry('b'))
+  await connect()
+  const db = await new Promise<IDBDatabase>((ok) => {
+    const request = indexedDB.open('genpass-vault', 1)
+    request.onsuccess = () => ok(request.result)
+  })
+  db.transaction('kv', 'readwrite').objectStore('kv').delete('sync-copies')
+  db.close()
+  await closeKeep()
+  await save(entry('b'))
+  await done((await getKeep()).sync())
+  await done(phoneKeep.sync())
+  expect([...phone.keys()]).toEqual(['entries/b'])
+})
+
 test('a tab of the version before picks another copy of the vault: nothing is deleted elsewhere', async () => {
   // One set aside, sealed under this very key
   await save(entry('a'))

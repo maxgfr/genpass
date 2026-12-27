@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { VaultFormatError, parseVaultFile, serializeVault } from '../lib/vaultFormat'
 import { VaultDecryptError, openSyncKey, openVault, sealSyncKey, sealVault } from '../lib/vaultCrypto'
 import { readSyncKey, readVaultRecords, replaceVaultRecords } from '../lib/vaultStorage'
+import { sync } from '../lib/sync-switch'
 import { storedVault } from '../test/helpers'
 import { VaultOutdatedError, VaultProvider, useVault } from './VaultProvider'
 
@@ -197,6 +198,36 @@ describe('VaultProvider', () => {
         await importing
       })
       expect(await kept('pw-b')).toBe('the key')
+    })
+
+    it('dates what an import brings back or changes: else a deletion on another device would win over it', async () => {
+      renderVault()
+      await status('uninitialized')
+      await act(() => api.createVault('pw-a'))
+      const bank = { id: 'bank', label: 'Bank', password: '1', createdAt: 1, updatedAt: 1 }
+      const mail = { ...bank, id: 'mail', label: 'Mail' }
+      const imported = serializeVault(await sealVault({ entries: [bank, mail] }, 'pw-a'))
+
+      // Without a storage, the vault is the file as it is
+      await act(() => api.importReplace(imported, 'pw-a'))
+      expect(await storedVault()).toBe(imported)
+
+      await act(() => api.deleteEntry('bank'))
+      await setUp('pw-a')
+      const isSetUp = vi.spyOn(sync, 'isSetUp').mockReturnValue(true)
+      const load = vi.spyOn(sync, 'load').mockRejectedValue(new Error('not here'))
+      try {
+        const before = Date.now()
+        await act(() => api.importReplace(imported, 'pw-a'))
+        const { payload } = await openVault(parseVaultFile((await storedVault())!), 'pw-a')
+        expect(payload.entries).toEqual([{ ...bank, updatedAt: expect.any(Number) }, mail])
+        expect(payload.entries[0]!.updatedAt).toBeGreaterThanOrEqual(before)
+        expect(api.state).toMatchObject({ status: 'unlocked', entries: payload.entries })
+        expect(await kept('pw-a')).toBe('the key')
+      } finally {
+        isSetUp.mockRestore()
+        load.mockRestore()
+      }
     })
 
     it('a key that cannot be read for now is not dropped: the password stays as it was', async () => {

@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { sync } from '../../lib/sync-switch'
 import { useSettings } from '../../state/SettingsProvider'
+import { loadVaultRaw } from '../../lib/vaultStorage'
 import { useToasts } from '../../state/useToasts'
 import { VaultOutdatedError, useVault } from '../../state/VaultProvider'
 import { Button } from '../ui/Button'
@@ -25,8 +26,10 @@ export function SettingsView() {
   const [erasing, setErasing] = useState(false)
   const [confirmation, setConfirmation] = useState('')
   const [connected, setConnected] = useState(sync.isSetUp)
-  /** Whether the storage has it all, once the dialog is open, and the vault it then has: the rest goes with this device. */
-  const [latest, setLatest] = useState<'sending' | 'unsent' | { sent: string }>('unsent')
+  /** Whether the storage has it all, once the dialog is open: the rest goes with this device. */
+  const [latest, setLatest] = useState<'sending' | 'unsent' | 'sent'>('unsent')
+  /** The vault to erase, as stored when the dialog said so; undefined when the browser refused to read it. */
+  const [shown, setShown] = useState<string | null>()
   const acknowledged = confirmation.trim().toLowerCase() === ERASE_CONFIRMATION && latest !== 'sending'
 
   const entryCount = vault.state.status === 'unlocked' ? vault.state.entries.length : null
@@ -36,17 +39,18 @@ export function SettingsView() {
     !vault.conflict &&
     vault.unsupportedVersion === null
 
-  const openErase = () => {
+  const openErase = async () => {
     setErasing(true)
-    if (!connected || vault.state.status !== 'unlocked') return setLatest('unsent')
     setLatest('sending')
-    sync
-      .load()
-      .then(({ sendLatest }) => sendLatest())
-      .then(
-        (sent) => setLatest(sent === undefined ? 'unsent' : { sent }),
-        () => setLatest('unsent'),
-      )
+    const sent =
+      connected && vault.state.status === 'unlocked'
+        ? await sync
+            .load()
+            .then(({ sendLatest }) => sendLatest())
+            .catch(() => undefined)
+        : undefined
+    setShown(sent ?? (await loadVaultRaw().catch(() => undefined)))
+    setLatest(sent === undefined ? 'unsent' : 'sent')
   }
 
   const closeErase = () => {
@@ -58,12 +62,12 @@ export function SettingsView() {
     if (!acknowledged) return
     closeErase()
     try {
-      await vault.eraseVault(typeof latest === 'object' ? latest.sent : undefined)
+      await vault.eraseVault(shown)
       setConnected(false)
       toast('Vault erased')
     } catch (err) {
       if (err instanceof VaultOutdatedError) {
-        openErase()
+        void openErase()
         return toast('Another tab saved to this vault: nothing was erased. Confirm again.', 'error')
       }
       toast('Could not erase the vault. Try again.', 'error')
@@ -186,7 +190,7 @@ export function SettingsView() {
           there into a new vault.
         </p>
         <div>
-          <Button variant="danger" small onClick={openErase} disabled={nothingToErase}>
+          <Button variant="danger" small onClick={() => void openErase()} disabled={nothingToErase}>
             Erase vault…
           </Button>
         </div>
@@ -211,7 +215,7 @@ export function SettingsView() {
                 The copy on your own storage is not deleted, but this device forgets how to open it: only its setup
                 code does.{' '}
                 {latest === 'sending' && 'Sending your latest changes to it…'}
-                {typeof latest === 'object' && 'It has your latest changes.'}
+                {latest === 'sent' && 'It has your latest changes.'}
                 {latest === 'unsent' && 'Your latest changes may not be there: download a backup, or they may be lost.'}
               </InlineWarning>
             )}

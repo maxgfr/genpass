@@ -197,9 +197,12 @@ export async function closeKeep(): Promise<void> {
   await (await closing?.catch(() => undefined))?.close()
 }
 
-/** Syncs until the storage has the whole vault as it is stored here, and gives that vault; undefined when it has not. */
+/** Syncs until the storage has the whole vault as it is stored here, and gives that vault; undefined when it has not, or
+ *  when the user chose that nothing goes by itself. */
 export async function sendLatest(): Promise<string | undefined> {
   const keep = await getKeep()
+  await keep.readTarget() // once the settings are read
+  if (!keep.state.auto) return undefined
   for (let i = 0; i < 3; i++) {
     const before = await readVaultRecords()
     const { status } = await keep.sync()

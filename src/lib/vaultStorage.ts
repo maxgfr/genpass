@@ -105,7 +105,7 @@ function getSyncKey(s: IDBObjectStore, found: (key: string | undefined, copies: 
   const known: IDBRequest<string | undefined> = s.get(SYNC_COPIES)
   known.onsuccess = () => {
     const copies = endsOf(aside.result)
-    found(known.result === copies ? key.result : undefined, copies)
+    found((known.result ?? '') === copies ? key.result : undefined, copies)
   }
   return known
 }
