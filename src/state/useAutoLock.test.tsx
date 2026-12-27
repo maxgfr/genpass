@@ -29,6 +29,18 @@ describe('useAutoLock', () => {
     expect(onLock).toHaveBeenCalledTimes(1)
   })
 
+  it('counts typing in a part of the page that keeps its events to itself', () => {
+    const onLock = vi.fn()
+    renderHook(() => useAutoLock(true, DELAY, onLock))
+    const field = document.body.appendChild(document.createElement('input'))
+    field.addEventListener('keydown', (event) => event.stopPropagation())
+    vi.advanceTimersByTime(DELAY - 1_000)
+    field.dispatchEvent(new Event('keydown', { bubbles: true }))
+    vi.advanceTimersByTime(2_000)
+    field.remove()
+    expect(onLock).not.toHaveBeenCalled()
+  })
+
   it('does nothing when disabled', () => {
     const onLock = vi.fn()
     renderHook(() => useAutoLock(false, DELAY, onLock))

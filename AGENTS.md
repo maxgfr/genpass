@@ -23,7 +23,9 @@ dynamic `import()`, and the CSP keeps `'wasm-unsafe-eval'`.
   here is sealed under a key kept in the `sync-key` record of `genpass-vault`, sealed under the
   vault's key and again when that one changes. A key that does not open means: forget, start again.
 - What `read` does not find is deleted on every device: it rejects on a locked, erased, replaced or
-  doubled vault. `settleVaultCopies` and `switchVaultCopy` drop `sync-key` for that reason.
+  doubled vault. `settleVaultCopies` and `switchVaultCopy` drop `sync-key` for that reason. A tab of a
+  version that does not know it would not: `sync-copies` says which copies were set aside when the key
+  was stored, and the key counts as absent when they are others.
 - `connect-src` stays `'self'`: the requests leave from `localkeep.html`, in a frame.
 
 ## Verifying a change

@@ -137,7 +137,7 @@ describe('import', () => {
     await user.type(screen.getByLabelText(/master password of the imported file/i), 'a-long-master-pw')
     await act(() => other.addEntry({ label: 'Saved meanwhile', password: 'pw!' }))
     await user.click(screen.getByRole('button', { name: /replace vault/i }))
-    expect(await screen.findByText(/another tab saved to this vault/i)).toBeTruthy()
+    expect(await screen.findByText(/this vault changed meanwhile/i)).toBeTruthy()
     expect(await screen.findByText(/your 1 existing entry will be deleted/i)).toBeTruthy()
     expect(api.state.status === 'unlocked' && api.state.entries.map((e) => e.label)).toEqual(['Saved meanwhile'])
 

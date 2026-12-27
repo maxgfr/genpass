@@ -22,8 +22,9 @@ export function VaultToolbarExtras() {
   const [importPassword, setImportPassword] = useState('')
   const [importError, setImportError] = useState<string | null>(null)
   const [importBusy, setImportBusy] = useState(false)
-  /** The stored vault is not the one shown here: its entries cannot be counted. */
-  const [countUnknown, setCountUnknown] = useState(false)
+  /** The vault this would delete, as it was when the warning was shown; its
+   *  entries cannot be counted when it is not the one open here. */
+  const [shown, setShown] = useState<Awaited<ReturnType<typeof vault.review>> | null>(null)
 
   const [changing, setChanging] = useState(false)
   const [currentPw, setCurrentPw] = useState('')
@@ -31,8 +32,6 @@ export function VaultToolbarExtras() {
   const [confirmPw, setConfirmPw] = useState('')
   const [changeError, setChangeError] = useState<string | null>(null)
   const [changeBusy, setChangeBusy] = useState(false)
-
-  const entryCount = vault.state.status === 'unlocked' ? vault.state.entries.length : 0
 
   const exportVault = async () => {
     const vaultFile = await vault.exportBlob()
@@ -46,19 +45,19 @@ export function VaultToolbarExtras() {
     if (!file) return
     setImportError(null)
     setImportPassword('')
-    setCountUnknown(false)
-    setImportFile(await file.text())
+    const text = await file.text()
     // Another tab may have saved since: what would be deleted is what is stored.
-    vault.refresh().catch(() => setCountUnknown(true))
+    setShown(await vault.review())
+    setImportFile(text)
   }
 
   const confirmImport = async (e: FormEvent) => {
     e.preventDefault()
-    if (importFile === null) return
+    if (importFile === null || !shown) return
     setImportBusy(true)
     setImportError(null)
     try {
-      await vault.importReplace(importFile, importPassword)
+      await vault.importReplace(importFile, importPassword, shown.revision)
       setImportFile(null)
       setImportPassword('')
       toast('Vault imported')
@@ -69,8 +68,8 @@ export function VaultToolbarExtras() {
       else if (err instanceof VaultDecryptError)
         setImportError('Wrong master password for this file, or the file is corrupted.')
       else if (err instanceof VaultOutdatedError) {
-        setImportError('Another tab saved to this vault. Check what will be deleted, then confirm again.')
-        vault.refresh().catch(() => setCountUnknown(true))
+        setImportError('This vault changed meanwhile. Check what will be deleted, then confirm again.')
+        setShown(await vault.review())
       } else setImportError('Could not import the file.')
     } finally {
       setImportBusy(false)
@@ -140,13 +139,16 @@ export function VaultToolbarExtras() {
         <form onSubmit={confirmImport} className="vault-form">
           <InlineWarning danger>
             Importing replaces your current vault
-            {countUnknown
+            {shown?.entries == null
               ? ' — every password stored in it will be deleted.'
-              : entryCount > 0
-                ? ` — your ${entryCount} existing ${entryCount === 1 ? 'entry' : 'entries'} will be deleted.`
+              : shown.entries > 0
+                ? ` — your ${shown.entries} existing ${shown.entries === 1 ? 'entry' : 'entries'} will be deleted.`
                 : '.'}{' '}
             The imported file's master password becomes your master password.
-            {sync.isSetUp() && ' The copy on your own storage is replaced too, and then on your other devices.'}
+            {sync.isSetUp() &&
+              (shown?.entries == null
+                ? ' This device is then disconnected from your own storage.'
+                : ' The copy on your own storage is replaced too, and then on your other devices.')}
           </InlineWarning>
           <div>
             <StoredVaultDownload label="Download a backup first" />

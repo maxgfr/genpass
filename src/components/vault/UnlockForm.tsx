@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { VaultDecryptError } from '../../lib/vaultCrypto'
+import { sync } from '../../lib/sync-switch'
 import { useToasts } from '../../state/useToasts'
 import { VaultErasedError, useVault } from '../../state/VaultProvider'
 import { Button } from '../ui/Button'
@@ -59,8 +60,8 @@ export function UnlockForm({ onUnlocked }: UnlockFormProps) {
         Unlock
       </Button>
       <p className="vault__locked-hint">
-        Forgot it? There is no recovery — but you can erase the vault from Settings and start
-        over.
+        Forgot it? It cannot be reset, but you can erase the vault from Settings and start over
+        {sync.isSetUp() && ': the setup code of your own storage then brings back what is there'}.
       </p>
     </form>
   )

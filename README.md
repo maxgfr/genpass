@@ -69,7 +69,8 @@ the vault with a storage of your own, once you set it up.
   sampling (no modulo bias); one character of each selected class is guaranteed via a secure
   shuffle (no positional bias). Keys, salts and nonces come from pqbox.
 - **No recovery, by design.** There is no server, no reset email, no backdoor. A forgotten master
-  password means the vault is gone. Export a backup.
+  password means that the vault of this device is gone. If you set up a storage of your own, its setup
+  code brings the passwords it holds into a new vault. Otherwise, export a backup.
 - **Your own storage:** what is sent is the entries of the vault, encrypted end to end by localkeep
   under a random key. The setup code holds that key and the access to the storage: whoever has it
   reads the passwords. Neither the master password, nor any key made from it, nor the settings are
@@ -79,7 +80,8 @@ the vault with a storage of your own, once you set it up.
   then the vault of your other devices, which keep what they added since the last sync. All that
   localkeep stores on the device (the token of the storage, its safety copies) is sealed under a key
   kept beside the vault (`sync-key`), itself encrypted under the vault's, so it syncs only while the
-  vault is unlocked. Erasing the vault forgets the storage first; the copy there stays.
+  vault is unlocked. Only the browser can store a folder that you chose: its name is not sealed.
+  Opening the panel makes that key and an empty database, before anything is set up. Erasing the vault forgets the storage first; the copy there stays.
 - **Share links** carry the encrypted secret in the URL fragment. Fragments are not sent to the
   web server, but links persist in browser history and messengers: prefer the passphrase mode and
   a private channel. An optional expiry travels *inside* the encrypted payload — it cannot be

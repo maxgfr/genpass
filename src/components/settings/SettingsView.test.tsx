@@ -1,14 +1,15 @@
 // @vitest-environment jsdom
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { SETTINGS_STORAGE_KEY } from '../../lib/settings'
+import { sync } from '../../lib/sync-switch'
 import { sealVault } from '../../lib/vaultCrypto'
 import { serializeVault } from '../../lib/vaultFormat'
 import { VAULT_STORAGE_KEY, saveVaultFile, settleVaultCopies } from '../../lib/vaultStorage'
 import { SettingsProvider } from '../../state/SettingsProvider'
 import { ToastProvider } from '../../state/useToasts'
-import { VaultProvider } from '../../state/VaultProvider'
+import { VaultProvider, useVault } from '../../state/VaultProvider'
 import { recordDownloads, storeRawVault, storedVault } from '../../test/helpers'
 import { GeneratorView } from '../generator/GeneratorView'
 import { SettingsView } from './SettingsView'
@@ -186,5 +187,56 @@ describe('SettingsView', () => {
     expect((dialog.getByRole('button', { name: /erase vault forever/i }) as HTMLButtonElement).disabled).toBe(true)
     await user.click(dialog.getByRole('button', { name: /cancel/i }))
     expect(await storedVault()).toBe(older)
+  })
+
+  it('erases a vault kept on a storage only once its last changes are there, and as they were sent', async () => {
+    const user = userEvent.setup()
+    let sent!: (vault: string | undefined) => void
+    const sendLatest = vi.fn(() => new Promise<string | undefined>((resolve) => (sent = resolve)))
+    const keep = { subscribe: () => () => {}, sync: async () => ({ status: 'done' }), state: { skipped: [] } }
+    const module = { getKeep: async () => keep, mountPanel: () => () => {}, countLeftOut: () => 0, sendLatest }
+    vi.spyOn(sync, 'isSetUp').mockReturnValue(true)
+    vi.spyOn(sync, 'load').mockResolvedValue(module as never)
+    vi.spyOn(sync, 'forget').mockResolvedValue()
+    try {
+      let vault!: ReturnType<typeof useVault>
+      const Probe = () => ((vault = useVault()), null)
+      render(
+        <SettingsProvider>
+          <VaultProvider>
+            <ToastProvider>
+              <SettingsView />
+              <Probe />
+            </ToastProvider>
+          </VaultProvider>
+        </SettingsProvider>,
+      )
+      await waitFor(() => expect(vault.state.status).toBe('uninitialized'))
+      await act(() => vault.createVault('a-master-pw'))
+      await user.click(screen.getByRole('button', { name: 'Erase vault…' }))
+      const confirm = () => screen.getByRole('button', { name: /erase vault forever/i }) as HTMLButtonElement
+      await user.type(screen.getByLabelText(/type "erase" to confirm/i), 'erase')
+      expect(confirm().disabled).toBe(true)
+      await user.type(screen.getByLabelText(/type "erase" to confirm/i), '{Enter}')
+      expect(await storedVault()).not.toBeNull()
+
+      // Another tab saved since: asked again
+      const older = (await storedVault())!
+      await act(() => vault.addEntry({ label: 'Late', password: 'p' }))
+      await act(async () => sent(older))
+      expect(screen.getByText(/it has your latest changes/i)).toBeTruthy()
+      await user.click(confirm())
+      expect(await screen.findByText(/nothing was erased/i)).toBeTruthy()
+      expect(sendLatest).toHaveBeenCalledTimes(2)
+      expect(await storedVault()).not.toBeNull()
+
+      await act(async () => sent((await storedVault())!))
+      await user.type(screen.getByLabelText(/type "erase" to confirm/i), 'erase')
+      await user.click(confirm())
+      expect(await screen.findByText('Vault erased')).toBeTruthy()
+      expect(await storedVault()).toBeNull()
+    } finally {
+      vi.restoreAllMocks()
+    }
   })
 })

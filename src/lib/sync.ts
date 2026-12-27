@@ -16,7 +16,7 @@ const ENTRIES = 'entries/'
 
 /** What the storage already has is left as it is: this device can say nothing of these entries. */
 let damaged: ReadonlySet<string> = new Set()
-/** What came and this version cannot show. For one sync: the next one may bring what it can read. */
+/** What came and this version cannot show, until the vault is opened again: each sync would keep a safety copy for it. */
 const refused = new Set<string>()
 
 /** How many entries of this device the storage does not get. */
@@ -121,14 +121,16 @@ export const adapter: Adapter = {
     exclusive(() =>
       withKey(async (key) => {
         const { stored, entries } = await openStored(key)
-        const here = recordsOf(entries).records
-        if (![...put.keys(), ...remove].every((k) => same(here.get(k), expected.get(k)))) return false
+        const { records: here, unreadable } = recordsOf(entries)
+        const asRead = (k: string) => !unreadable.has(k) && same(here.get(k), expected.get(k))
+        if (![...put.keys(), ...remove].every(asRead)) return false
+        const unknown = [...put].filter(([k, value]) => !(isVaultEntry(value) && ENTRIES + value.id === k))
+        for (const [k] of unknown) refused.add(k)
+        // Asked again without them
+        if (unknown.length > 0) return false
         const removed = new Set(remove)
         let next = entries.filter((entry) => !removed.has(ENTRIES + entry?.id))
-        for (const [k, value] of put) {
-          if (isVaultEntry(value) && ENTRIES + value.id === k) next = withEntry(next, value)
-          else refused.add(k)
-        }
+        for (const value of put.values()) next = withEntry(next, value as VaultEntry)
         const vault = serializeVault(await sealWithKey(key, { entries: next }))
         // Disconnected, or about to be erased, while this waited for its turn
         if (signal?.aborted) throw new KeepError('stopped')
@@ -165,16 +167,12 @@ async function makeKeep(): Promise<Keep> {
   raw.fill(0)
   if (!heldKey()) throw new KeepError('stopped', 'the vault is locked')
   syncKey = made
-  const keep = createKeep({
+  return createKeep({
     adapter,
     atRest,
     courier: `${import.meta.env.BASE_URL}localkeep.html`,
     onApplied: tellSynced,
   })
-  keep.subscribe(({ syncing }) => {
-    if (!syncing) refused.clear()
-  })
-  return keep
 }
 
 let current: Promise<Keep> | undefined
@@ -194,8 +192,23 @@ export async function closeKeep(): Promise<void> {
   const closing = current
   current = undefined
   syncKey = undefined
+  refused.clear()
   // Made while the vault was being locked, it is closed all the same
   await (await closing?.catch(() => undefined))?.close()
+}
+
+/** Syncs until the storage has the whole vault as it is stored here, and gives that vault; undefined when it has not. */
+export async function sendLatest(): Promise<string | undefined> {
+  const keep = await getKeep()
+  for (let i = 0; i < 3; i++) {
+    const before = await readVaultRecords()
+    const { status } = await keep.sync()
+    if (status !== 'done' || leftOut > 0 || keep.state.skipped.length > 0) return undefined
+    const after = await readVaultRecords()
+    // Else something came, or another tab saved: perhaps after the vault was read to be sent
+    if (after && after.vault === before?.vault) return after.vault
+  }
+  return undefined
 }
 
 /** What `sync-switch.ts` needs of it, whether the vault is open or not. */

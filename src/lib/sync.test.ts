@@ -6,7 +6,7 @@ import { beforeEach, expect, test, vi } from 'vitest'
 import { memoryStorage } from '../test/helpers'
 import { newVaultKey, openVault, sealWithKey, type VaultKey } from './vaultCrypto'
 import type { VaultEntry } from './vaultFormat'
-import { clearVault, loadVaultFile, saveVaultFile } from './vaultStorage'
+import { VAULT_STORAGE_KEY, clearVault, loadVaultFile, loadVaultRaw, saveVaultFile, settleVaultCopies } from './vaultStorage'
 
 const files = new Map<string, { content: string; sha: string }>()
 let version = 0
@@ -57,7 +57,7 @@ vi.mock('localkeep', async (original) => {
   }
 })
 
-const { countLeftOut, getKeep, closeKeep, withEntry } = await import('./sync')
+const { countLeftOut, getKeep, closeKeep, sendLatest, withEntry } = await import('./sync')
 const { holdKey } = await import('./sync-switch')
 const { createKeep } = (await import('localkeep')) as unknown as {
   createKeep: (options: { adapter: Adapter }, database: IDBFactory) => Awaited<ReturnType<typeof getKeep>>
@@ -158,11 +158,100 @@ test('an entry this version cannot show is not written, nor deleted from the sto
   }
   expect(await stored()).toEqual([entry('a')])
   expect([...phone.keys()].sort()).toEqual(['entries/a', 'entries/z'])
-  // Readable at last
+  // Readable at last: seen once the vault is opened again
   phone.set('entries/z', entry('z'))
   await done(phoneKeep.sync())
-  await done(keep.sync())
+  await closeKeep()
+  await done((await getKeep()).sync())
   expect(await stored()).toEqual([entry('a'), entry('z')])
+})
+
+test('an entry that became unreadable elsewhere is left as it is here: nothing is written, whatever the number of syncs', async () => {
+  await save(entry('a'), entry('b'))
+  const keep = await connect()
+  phone.set('entries/a', { id: 'a', kind: 'card' })
+  await done(phoneKeep.sync())
+  const vault = await loadVaultRaw()
+  for (let i = 0; i < 4; i++) await done(keep.sync())
+  expect(await loadVaultRaw()).toBe(vault)
+  expect(keep.state.copies).toHaveLength(1)
+})
+
+test('a safety copy put back never replaces an entry that shares its id with another', async () => {
+  await save(entry('a'), entry('b'))
+  const keep = await connect()
+  phone.set('entries/b', entry('b', { password: 'newer', updatedAt: 20 }))
+  await done(phoneKeep.sync())
+  await done(keep.sync())
+  const [copy] = keep.state.copies
+  const twins = [entry('a'), entry('b', { password: 'one' }), entry('b', { password: 'two' })]
+  await save(...twins)
+  await expect(keep.restoreCopy(copy!.id)).rejects.toThrow()
+  expect(await stored()).toEqual(twins)
+})
+
+test('before an erase: sent means that nothing was left out, nor saved meanwhile', async () => {
+  await save(entry('a'))
+  await connect()
+  await save(entry('a'), entry('b'))
+  expect(await sendLatest()).toBe(await loadVaultRaw())
+  // Saved by another tab while this is on its way
+  await save(entry('a'), entry('b'), entry('c'))
+  wire.fetch = async (url: string, init: RequestInit) => {
+    if (init.method === 'PUT') {
+      wire.fetch = storage
+      const answer = await storage(url, init)
+      await save(entry('a'), entry('b'), entry('c'), entry('d'))
+      return answer
+    }
+    return storage(url, init)
+  }
+  expect(await sendLatest()).toBe(await loadVaultRaw())
+  await done(phoneKeep.sync())
+  expect([...phone.keys()].sort()).toEqual(['entries/a', 'entries/b', 'entries/c', 'entries/d'])
+
+  await save(entry('a'), entry('b', { password: 'one' }), entry('b', { password: 'two' }))
+  expect(await sendLatest()).toBeUndefined()
+})
+
+test('a tab of the version before picks another copy of the vault: nothing is deleted elsewhere', async () => {
+  // One set aside, sealed under this very key
+  await save(entry('a'))
+  localStorage.setItem(VAULT_STORAGE_KEY, (await loadVaultRaw())!)
+  await save(entry('a'), entry('b'))
+  await settleVaultCopies('indexedDb')
+  await closeKeep()
+  const keep = await connect()
+  await done(keep.sync())
+
+  // What its `switchVaultCopy` writes: it knows nothing of the key of the sync
+  const db = await new Promise<IDBDatabase>((ok) => {
+    const request = indexedDB.open('genpass-vault', 1)
+    request.onsuccess = () => ok(request.result)
+  })
+  await new Promise<void>((ok) => {
+    const tx = db.transaction('kv', 'readwrite')
+    const kv = tx.objectStore('kv')
+    const aside = kv.get('vault-set-aside')
+    aside.onsuccess = () => {
+      const current = kv.get('vault')
+      current.onsuccess = () => {
+        kv.put([current.result], 'vault-set-aside')
+        kv.put(aside.result[0], 'vault')
+      }
+    }
+    tx.oncomplete = () => ok()
+  })
+  db.close()
+  expect(await stored()).toEqual([entry('a')])
+  expect(await keep.sync()).toMatchObject({ status: 'error' })
+  // Nor once the vault is opened again: the storage is forgotten here
+  await closeKeep()
+  const next = await getKeep()
+  await next.sync().catch(() => {})
+  expect(next.state.target).toBeUndefined()
+  await done(phoneKeep.sync())
+  expect([...phone.keys()].sort()).toEqual(['entries/a', 'entries/b'])
 })
 
 test('locked, erased, or replaced under the same key: the sync stops instead of finding nothing', async () => {

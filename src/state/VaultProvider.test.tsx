@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
 import { act, render, screen, waitFor } from '@testing-library/react'
-import { IDBFactory } from 'fake-indexeddb'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { IDBFactory, IDBObjectStore } from 'fake-indexeddb'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { VaultFormatError, parseVaultFile, serializeVault } from '../lib/vaultFormat'
-import { VaultDecryptError, openVault, sealVault } from '../lib/vaultCrypto'
+import { VaultDecryptError, openSyncKey, openVault, sealSyncKey, sealVault } from '../lib/vaultCrypto'
+import { readSyncKey, readVaultRecords, replaceVaultRecords } from '../lib/vaultStorage'
 import { storedVault } from '../test/helpers'
-import { VaultProvider, useVault } from './VaultProvider'
+import { VaultOutdatedError, VaultProvider, useVault } from './VaultProvider'
 
 let api: ReturnType<typeof useVault>
 
@@ -174,6 +175,51 @@ describe('VaultProvider', () => {
     expect(api.state.status === 'unlocked' && api.state.entries.map((e) => e.label)).toEqual(['Kept'])
   })
 
+  describe('with a storage set up', () => {
+    /** The key of the sync, as sync.ts leaves it beside the vault. */
+    async function setUp(password: string) {
+      const stored = (await readVaultRecords())!
+      const { key } = await openVault(parseVaultFile(stored.vault), password)
+      await replaceVaultRecords(stored, { ...stored, syncKey: await sealSyncKey(key, 'the key') })
+    }
+    const kept = async (password: string) =>
+      openSyncKey((await openVault(parseVaultFile((await storedVault())!), password)).key, await readSyncKey())
+
+    it('a lock during an import keeps it connected', async () => {
+      renderVault()
+      await status('uninitialized')
+      await act(() => api.createVault('pw-a'))
+      await setUp('pw-a')
+      const imported = serializeVault(await sealVault({ entries: [] }, 'pw-b'))
+      await act(async () => {
+        const importing = api.importReplace(imported, 'pw-b')
+        api.lock()
+        await importing
+      })
+      expect(await kept('pw-b')).toBe('the key')
+    })
+
+    it('a key that cannot be read for now is not dropped: the password stays as it was', async () => {
+      renderVault()
+      await status('uninitialized')
+      await act(() => api.createVault('pw-a'))
+      await setUp('pw-a')
+      const get = IDBObjectStore.prototype.get
+      const refused = vi.spyOn(IDBObjectStore.prototype, 'get').mockImplementation(function (this: InstanceType<typeof IDBObjectStore>, key) {
+        if (key === 'sync-key') throw new DOMException('for now', 'UnknownError')
+        return get.call(this, key as IDBValidKey)
+      })
+      try {
+        await act(async () => {
+          await expect(api.changeMasterPassword('pw-a', 'pw-b')).rejects.toThrow()
+        })
+      } finally {
+        refused.mockRestore()
+      }
+      expect(await kept('pw-a')).toBe('the key')
+    })
+  })
+
   describe('with a second tab', () => {
     let other: ReturnType<typeof useVault>
 
@@ -248,6 +294,52 @@ describe('VaultProvider', () => {
         await expect(other.unlock('pw')).rejects.toThrow(/erased in another tab/)
       })
       expect(other.state.status).toBe('uninitialized')
+      expect(await storedVault()).toBeNull()
+    })
+
+    it('replaces nothing by an import but the vault that was shown', async () => {
+      renderVault()
+      await status('uninitialized')
+      await act(() => api.createVault('pw'))
+      const file = (await api.exportBlob())!.json
+      await openOtherTab()
+      await act(() => other.unlock('pw'))
+
+      // A sync brings something in, and this tab already shows it when the import is confirmed
+      const shown = await act(() => api.review())
+      expect(shown.entries).toBe(0)
+      await act(() => other.addEntry({ label: 'Meanwhile', password: '1' }))
+      await act(() => api.refresh())
+      await act(async () => {
+        await expect(api.importReplace(file, 'pw', shown.revision)).rejects.toBeInstanceOf(VaultOutdatedError)
+      })
+      expect(labels(api)).toEqual(['Meanwhile'])
+
+      // Its password changed: this tab can no longer tell what is in it
+      const again = await act(() => api.review())
+      await act(() => other.changeMasterPassword('pw', 'new-pw'))
+      const stored = await storedVault()
+      await act(async () => {
+        await expect(api.importReplace(file, 'pw', again.revision)).rejects.toBeInstanceOf(VaultOutdatedError)
+      })
+      expect(await storedVault()).toBe(stored)
+      expect((await act(() => api.review())).entries).toBeNull()
+    })
+
+    it('erases nothing but the vault that was sent', async () => {
+      renderVault()
+      await status('uninitialized')
+      await act(() => api.createVault('pw'))
+      const sent = (await storedVault())!
+      await openOtherTab()
+      await act(() => other.unlock('pw'))
+      await act(() => other.addEntry({ label: 'Not sent', password: '1' }))
+      const stored = await storedVault()
+      await act(async () => {
+        await expect(api.eraseVault(sent)).rejects.toBeInstanceOf(VaultOutdatedError)
+      })
+      expect(await storedVault()).toBe(stored)
+      await act(() => api.eraseVault(stored!))
       expect(await storedVault()).toBeNull()
     })
 

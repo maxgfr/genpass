@@ -26,6 +26,7 @@ import {
   clearVault,
   exclusive,
   loadVaultFile,
+  loadVaultRaw,
   readStoredVaultCopies,
   readSyncKey,
   saveVaultFile,
@@ -58,11 +59,11 @@ export class VaultErasedError extends VaultChangedError {
   }
 }
 
-/** Another tab saved to the vault an import is about to replace: what was
- *  announced as deleted is not what would be. */
+/** The vault an import or an erasure is about to replace is not the one that
+ *  was shown, or sent: what was announced as deleted is not what would be. */
 export class VaultOutdatedError extends Error {
   constructor() {
-    super('Another tab saved to this vault: nothing was imported.')
+    super('This vault changed meanwhile: nothing was replaced.')
     this.name = 'VaultOutdatedError'
   }
 }
@@ -137,15 +138,21 @@ export interface VaultApi {
   changeMasterPassword: (current: string, next: string) => Promise<void>
   /** Shows what another tab has saved since. Throws when the stored vault is no
    *  longer the one opened here, or cannot be read. */
-  refresh: () => Promise<void>
+  refresh: () => Promise<unknown>
   /** The vault file as stored now, other tabs' changes included. `current` is
    *  false when that could not be read, and it is the vault as this tab has it. */
   exportBlob: () => Promise<{ json: string; current: boolean } | null>
-  importReplace: (json: string, password: string) => Promise<void>
+  /** What an import would delete: how many entries (null when the stored vault
+   *  is not the one open here), and which vault, for `importReplace`. */
+  review: () => Promise<{ entries: number | null; revision: string | null }>
+  /** Replaces the vault, as long as it is still the one of `revision`: by
+   *  default, as this tab knows it. */
+  importReplace: (json: string, password: string, revision?: string | null) => Promise<void>
   /** Destructive reset: deletes the stored vault and every entry in it, and
-   *  forgets the storage it is synced with (the copy there stays).
+   *  forgets the storage it is synced with (the copy there stays). With `sent`,
+   *  the vault as that storage has it, only as long as it is still that one.
    *  The only way out of a forgotten master password or a damaged blob. */
-  eraseVault: () => Promise<void>
+  eraseVault: (sent?: string) => Promise<void>
 }
 
 const VaultContext = createContext<VaultApi | null>(null)
@@ -338,7 +345,15 @@ export function VaultProvider({ children }: VaultProviderProps) {
     saveChain.current = task.catch(() => {})
     const latest = await task
     if (latest.file !== state.file && keyRef.current === held) dispatch({ type: 'SAVED', ...latest })
+    return latest
   }, [state])
+
+  const review = useCallback(async () => {
+    const latest = await refresh().catch(() => undefined)
+    if (latest) return { entries: latest.entries.length, revision: latest.file.ciphertext }
+    const stored = await loadVaultFile().catch(() => null)
+    return { entries: null, revision: stored?.ciphertext ?? null }
+  }, [refresh])
 
   // A sync wrote in the stored vault: what is typed in a form stays there.
   const latestRefresh = useRef(refresh)
@@ -354,27 +369,33 @@ export function VaultProvider({ children }: VaultProviderProps) {
     return { json: serializeVault(stored ?? state.file), current: stored !== null }
   }, [state])
 
-  const importReplace = useCallback(async (json: string, password: string) => {
-    const file = parseVaultFile(json)
-    const { key, payload } = await openVault(file, password)
-    assertVaultPayload(payload) // before anything is replaced
+  const importReplace = useCallback(async (
+    json: string,
+    password: string,
+    revision: string | null = 'file' in state ? (state.file?.ciphertext ?? null) : null,
+  ) => {
+    // Before any wait: a lock during one wipes the key, not the storage.
     const held = keyRef.current
     const own = held && { key: held.key.slice(), salt: held.salt }
-    const synced = await exclusive(async () => {
-      const stored = await loadVaultFile().catch((err: unknown) => {
-        // The other copy is not the vault this replaces.
-        if (err instanceof VaultConflictError) throw err
-        return null
+    const replace = async () => {
+      const file = parseVaultFile(json)
+      const { key, payload } = await openVault(file, password)
+      assertVaultPayload(payload) // before anything is replaced
+      const synced = await exclusive(async () => {
+        const stored = await loadVaultFile().catch((err: unknown) => {
+          // The other copy is not the vault this replaces.
+          if (err instanceof VaultConflictError) throw err
+          return null
+        })
+        if ((stored?.ciphertext ?? null) !== revision) throw new VaultOutdatedError()
+        // Of a vault that is not open here, it is of no use any more.
+        const syncKey = own && (await moveSyncKey(own, key, await readSyncKey()))
+        await saveVaultFile(file, undefined, syncKey)
+        return syncKey !== null
       })
-      const known = state.status === 'unlocked' ? state.file : null
-      if (stored && known && stored.salt === known.salt && stored.ciphertext !== known.ciphertext) {
-        throw new VaultOutdatedError()
-      }
-      // Of a vault that is not open here, it is of no use any more.
-      const syncKey = own && (await moveSyncKey(own, key, await readSyncKey()))
-      await saveVaultFile(file, undefined, syncKey)
-      return syncKey !== null
-    }).finally(() => own?.key.fill(0))
+      return { file, key, payload, synced }
+    }
+    const { file, key, payload, synced } = await replace().finally(() => own?.key.fill(0))
     if (!synced) closeSync().catch(() => {})
     if (state.status === 'unlocked' && keyRef.current === null) {
       key.key.fill(0) // locked meanwhile: the imported file's password opens it
@@ -385,11 +406,18 @@ export function VaultProvider({ children }: VaultProviderProps) {
     sync.changed()
   }, [state, setKey])
 
-  const eraseVault = useCallback(async () => {
+  const eraseVault = useCallback(async (sent?: string) => {
+    const check = async () => {
+      if (sent !== undefined && (await loadVaultRaw()) !== sent) throw new VaultOutdatedError()
+    }
+    await check()
     // First: what it keeps here holds passwords too. When it cannot be erased, nothing is.
     if (globalThis.indexedDB) await sync.forget()
     // Not between another tab's reading and writing: it would write it all back.
-    await exclusive(() => clearVault())
+    await exclusive(async () => {
+      await check()
+      await clearVault()
+    })
     setKey(null)
     setProblem(null)
     setHasOtherCopy(false)
@@ -414,11 +442,12 @@ export function VaultProvider({ children }: VaultProviderProps) {
       deleteEntry,
       changeMasterPassword,
       refresh,
+      review,
       exportBlob,
       importReplace,
       eraseVault,
     }),
-    [state, problem, hasOtherCopy, settleCopies, switchCopy, createVault, unlock, lock, addEntry, updateEntry, deleteEntry, changeMasterPassword, refresh, exportBlob, importReplace, eraseVault],
+    [state, problem, hasOtherCopy, settleCopies, switchCopy, createVault, unlock, lock, addEntry, updateEntry, deleteEntry, changeMasterPassword, refresh, review, exportBlob, importReplace, eraseVault],
   )
 
   return <VaultContext.Provider value={api}>{children}</VaultContext.Provider>

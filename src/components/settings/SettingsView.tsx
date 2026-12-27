@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { sync } from '../../lib/sync-switch'
 import { useSettings } from '../../state/SettingsProvider'
 import { useToasts } from '../../state/useToasts'
-import { useVault } from '../../state/VaultProvider'
+import { VaultOutdatedError, useVault } from '../../state/VaultProvider'
 import { Button } from '../ui/Button'
 import { Dialog } from '../ui/Dialog'
 import { InlineWarning } from '../ui/InlineWarning'
@@ -25,9 +25,9 @@ export function SettingsView() {
   const [erasing, setErasing] = useState(false)
   const [confirmation, setConfirmation] = useState('')
   const [connected, setConnected] = useState(sync.isSetUp)
-  /** What the storage lacks, once the dialog is open: it goes with this device. */
-  const [latest, setLatest] = useState<'sending' | 'sent' | 'unsent'>('unsent')
-  const acknowledged = confirmation.trim().toLowerCase() === ERASE_CONFIRMATION
+  /** Whether the storage has it all, once the dialog is open, and the vault it then has: the rest goes with this device. */
+  const [latest, setLatest] = useState<'sending' | 'unsent' | { sent: string }>('unsent')
+  const acknowledged = confirmation.trim().toLowerCase() === ERASE_CONFIRMATION && latest !== 'sending'
 
   const entryCount = vault.state.status === 'unlocked' ? vault.state.entries.length : null
   const nothingToErase =
@@ -42,9 +42,9 @@ export function SettingsView() {
     setLatest('sending')
     sync
       .load()
-      .then(async ({ getKeep }) => (await getKeep()).sync())
+      .then(({ sendLatest }) => sendLatest())
       .then(
-        ({ status }) => setLatest(status === 'done' ? 'sent' : 'unsent'),
+        (sent) => setLatest(sent === undefined ? 'unsent' : { sent }),
         () => setLatest('unsent'),
       )
   }
@@ -58,10 +58,14 @@ export function SettingsView() {
     if (!acknowledged) return
     closeErase()
     try {
-      await vault.eraseVault()
+      await vault.eraseVault(typeof latest === 'object' ? latest.sent : undefined)
       setConnected(false)
       toast('Vault erased')
-    } catch {
+    } catch (err) {
+      if (err instanceof VaultOutdatedError) {
+        openErase()
+        return toast('Another tab saved to this vault: nothing was erased. Confirm again.', 'error')
+      }
       toast('Could not erase the vault. Try again.', 'error')
     }
   }
@@ -167,7 +171,7 @@ export function SettingsView() {
           vault is stored locally, encrypted
           with XChaCha20-Poly1305 under a key derived from your master password with Argon2id (64
           MiB, 3 passes), both via pqbox. Without that password the only way in is guessing it, so
-          choose a strong one; there is no recovery if you forget it. Settings on this page are
+          choose a strong one; it cannot be reset if you forget it. Settings on this page are
           stored unencrypted; passwords never are.
         </p>
       </section>
@@ -178,7 +182,8 @@ export function SettingsView() {
           There is no password recovery: the vault is encrypted and nobody — including this app —
           can open it without the master password. If you have forgotten it, the only way forward
           is to erase the vault and start over. A backup exported earlier stays readable with the
-          password it had when exported.
+          password it had when exported, and the setup code of a storage of your own brings what is
+          there into a new vault.
         </p>
         <div>
           <Button variant="danger" small onClick={openErase} disabled={nothingToErase}>
@@ -199,14 +204,14 @@ export function SettingsView() {
                 ? ` and the ${entryCount} ${entryCount === 1 ? 'password' : 'passwords'} saved in it`
                 : ' and every password saved in it'}
               {vault.hasOtherCopy && ', as well as the other copy of the vault kept on this device'}
-              . There is no undo and nothing can be recovered afterwards.
+              . There is no undo{!connected && ' and nothing can be recovered afterwards'}.
             </InlineWarning>
             {connected && (
               <InlineWarning danger={latest === 'unsent'}>
                 The copy on your own storage is not deleted, but this device forgets how to open it: only its setup
                 code does.{' '}
                 {latest === 'sending' && 'Sending your latest changes to it…'}
-                {latest === 'sent' && 'It has your latest changes.'}
+                {typeof latest === 'object' && 'It has your latest changes.'}
                 {latest === 'unsent' && 'Your latest changes may not be there: download a backup, or they may be lost.'}
               </InlineWarning>
             )}

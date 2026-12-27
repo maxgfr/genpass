@@ -37,12 +37,14 @@ export function useAutoLock(enabled: boolean, delayMs: number, onLock: () => voi
       }
     }
 
-    for (const event of ACTIVITY_EVENTS) window.addEventListener(event, reset, { passive: true })
+    // On its way down: a panel may keep the keys typed in it to itself.
+    const options = { passive: true, capture: true }
+    for (const event of ACTIVITY_EVENTS) window.addEventListener(event, reset, options)
     document.addEventListener('visibilitychange', checkNow)
 
     function cleanup() {
       clearInterval(timer)
-      for (const event of ACTIVITY_EVENTS) window.removeEventListener(event, reset)
+      for (const event of ACTIVITY_EVENTS) window.removeEventListener(event, reset, options)
       document.removeEventListener('visibilitychange', checkNow)
     }
 

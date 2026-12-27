@@ -16,6 +16,9 @@ const RECORD = 'vault'
 const SET_ASIDE = 'vault-set-aside'
 /** The key of what localkeep stores here (sync.ts), sealed under the key of the vault. */
 const SYNC_KEY = 'sync-key'
+/** The ends of the copies set aside when that key was last stored: it is of the vault that was in use then. A tab of a
+ *  version that does not know it can pick another copy without dropping it: what that copy lacks would pass for deleted. */
+const SYNC_COPIES = 'sync-copies'
 
 export class StorageError extends Error {
   constructor(message: string) {
@@ -90,6 +93,21 @@ async function withStore<T>(
   } finally {
     db.close()
   }
+}
+
+/** Each ends with the authentication tag of its ciphertext. */
+const endsOf = (aside: string[] | undefined) => (aside ?? []).map((copy) => copy.slice(-64)).join()
+
+/** Calls back with the key of the sync, but for one of another copy of the vault. */
+function getSyncKey(s: IDBObjectStore, found: (key: string | undefined, copies: string) => void): IDBRequest {
+  const key: IDBRequest<string | undefined> = s.get(SYNC_KEY)
+  const aside: IDBRequest<string[] | undefined> = s.get(SET_ASIDE)
+  const known: IDBRequest<string | undefined> = s.get(SYNC_COPIES)
+  known.onsuccess = () => {
+    const copies = endsOf(aside.result)
+    found(known.result === copies ? key.result : undefined, copies)
+  }
+  return known
 }
 
 const readRecord = async (idb: IDBFactory) =>
@@ -284,10 +302,8 @@ export async function readVaultRecords(backends?: VaultBackends): Promise<VaultR
   let syncKey: string | undefined
   await withStore(idb, 'readonly', (s) => {
     const first: IDBRequest<string | undefined> = s.get(RECORD)
-    const second: IDBRequest<string | undefined> = s.get(SYNC_KEY)
     first.onsuccess = () => (vault = first.result)
-    second.onsuccess = () => (syncKey = second.result)
-    return second
+    return getSyncKey(s, (key) => (syncKey = key))
   })
   const local = readLocal(storage)
   if (local !== null && local !== vault) throw new VaultConflictError()
@@ -305,23 +321,30 @@ export async function replaceVaultRecords(
   let written = false
   await withStore(idb, 'readwrite', (s) => {
     const vault: IDBRequest<string | undefined> = s.get(RECORD)
-    const syncKey: IDBRequest<string | undefined> = s.get(SYNC_KEY)
-    syncKey.onsuccess = () => {
-      if (vault.result !== before.vault || syncKey.result !== before.syncKey) return
+    return getSyncKey(s, (syncKey, copies) => {
+      if (vault.result !== before.vault || syncKey !== before.syncKey) return
       written = true
       s.put(next.vault, RECORD)
-      if (next.syncKey !== undefined) s.put(next.syncKey, SYNC_KEY)
-    }
-    return syncKey
+      if (next.syncKey === undefined) return
+      s.put(next.syncKey, SYNC_KEY)
+      s.put(copies, SYNC_COPIES)
+    })
   })
   return written
 }
 
-/** The sealed key of the sync; undefined when there is none, or none that can be read. */
+/** The sealed key of the sync; undefined when there is none. Rejects when the browser refuses to say: it would be
+ *  dropped, unless the vault itself is in localStorage for want of IndexedDB. */
 export async function readSyncKey(backends?: VaultBackends): Promise<string | undefined> {
-  const { idb } = resolve(backends)
+  const { idb, storage } = resolve(backends)
+  let syncKey: string | undefined
   if (!idb) return undefined
-  return withStore<string | undefined>(idb, 'readonly', (s) => s.get(SYNC_KEY)).catch(() => undefined)
+  try {
+    await withStore(idb, 'readonly', (s) => getSyncKey(s, (key) => (syncKey = key)))
+  } catch (cause) {
+    if (readLocal(storage) === null) throw new StorageError(`Could not read the vault: ${reason(cause)}`)
+  }
+  return syncKey
 }
 
 /** Deletes the stored vault (every IndexedDB record and any localStorage copy). Throws if any may remain. */
