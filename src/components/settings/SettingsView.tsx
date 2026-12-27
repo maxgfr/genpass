@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { sync } from '../../lib/sync-switch'
 import { useSettings } from '../../state/SettingsProvider'
 import { useToasts } from '../../state/useToasts'
 import { useVault } from '../../state/VaultProvider'
@@ -12,6 +13,7 @@ import { StoredVaultDownload } from '../vault/StoredVaultDownload'
 import { CharacterOptions } from '../generator/CharacterOptions'
 import { PassphraseOptions } from '../generator/PassphraseOptions'
 import { PinOptions } from '../generator/PinOptions'
+import { StoragePanel } from './StoragePanel'
 
 /** What the user must type to erase the vault: a checkbox is one stray click. */
 const ERASE_CONFIRMATION = 'erase'
@@ -22,6 +24,9 @@ export function SettingsView() {
   const { toast } = useToasts()
   const [erasing, setErasing] = useState(false)
   const [confirmation, setConfirmation] = useState('')
+  const [connected, setConnected] = useState(sync.isSetUp)
+  /** What the storage lacks, once the dialog is open: it goes with this device. */
+  const [latest, setLatest] = useState<'sending' | 'sent' | 'unsent'>('unsent')
   const acknowledged = confirmation.trim().toLowerCase() === ERASE_CONFIRMATION
 
   const entryCount = vault.state.status === 'unlocked' ? vault.state.entries.length : null
@@ -30,6 +35,19 @@ export function SettingsView() {
     !vault.corrupt &&
     !vault.conflict &&
     vault.unsupportedVersion === null
+
+  const openErase = () => {
+    setErasing(true)
+    if (!connected || vault.state.status !== 'unlocked') return setLatest('unsent')
+    setLatest('sending')
+    sync
+      .load()
+      .then(async ({ getKeep }) => (await getKeep()).sync())
+      .then(
+        ({ status }) => setLatest(status === 'done' ? 'sent' : 'unsent'),
+        () => setLatest('unsent'),
+      )
+  }
 
   const closeErase = () => {
     setErasing(false)
@@ -41,6 +59,7 @@ export function SettingsView() {
     closeErase()
     try {
       await vault.eraseVault()
+      setConnected(false)
       toast('Vault erased')
     } catch {
       toast('Could not erase the vault. Try again.', 'error')
@@ -138,11 +157,14 @@ export function SettingsView() {
         />
       </section>
 
+      <StoragePanel onConnected={setConnected} />
+
       <section className="panel panel--plain" aria-label="How your data is stored">
         <h2 className="panel__title">How your data is stored</h2>
         <p className="vault__locked-hint">
-          Everything happens in your browser. Generated passwords never leave this device; the app
-          makes no network requests and works fully offline. The vault is stored locally, encrypted
+          Everything happens in your browser, and works fully offline. Nothing leaves this device
+          unless you share a secret or set up a storage of your own; it is then encrypted first. The
+          vault is stored locally, encrypted
           with XChaCha20-Poly1305 under a key derived from your master password with Argon2id (64
           MiB, 3 passes), both via pqbox. Without that password the only way in is guessing it, so
           choose a strong one; there is no recovery if you forget it. Settings on this page are
@@ -159,7 +181,7 @@ export function SettingsView() {
           password it had when exported.
         </p>
         <div>
-          <Button variant="danger" small onClick={() => setErasing(true)} disabled={nothingToErase}>
+          <Button variant="danger" small onClick={openErase} disabled={nothingToErase}>
             Erase vault…
           </Button>
         </div>
@@ -179,6 +201,15 @@ export function SettingsView() {
               {vault.hasOtherCopy && ', as well as the other copy of the vault kept on this device'}
               . There is no undo and nothing can be recovered afterwards.
             </InlineWarning>
+            {connected && (
+              <InlineWarning danger={latest === 'unsent'}>
+                The copy on your own storage is not deleted, but this device forgets how to open it: only its setup
+                code does.{' '}
+                {latest === 'sending' && 'Sending your latest changes to it…'}
+                {latest === 'sent' && 'It has your latest changes.'}
+                {latest === 'unsent' && 'Your latest changes may not be there: download a backup, or they may be lost.'}
+              </InlineWarning>
+            )}
             {vault.unsupportedVersion !== null && (
               <InlineWarning>
                 This vault was made by another version of genpass and is not damaged: that version

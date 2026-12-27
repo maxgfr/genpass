@@ -16,6 +16,7 @@ export const LABELS = Object.freeze({
   vault: text.encode('genpass/v2/vault'),
   shareKey: text.encode('genpass/v2/share-key'),
   sharePassphrase: text.encode('genpass/v2/share-passphrase'),
+  syncKey: text.encode('genpass/v2/sync-key'),
 })
 
 const loadPqbox = () => import('pqbox')
@@ -105,4 +106,29 @@ export async function openVault(
   const key = await deriveKey(masterPassword, fromBase64(file.salt))
   const payload = await decryptJson<VaultPayload>(key, fromBase64(file.ciphertext), LABELS.vault)
   return { key: { key, salt: file.salt }, payload }
+}
+
+/** The key of what localkeep stores here (sync.ts): made once, whatever becomes of the master password. */
+export async function newSyncKey(): Promise<string> {
+  return toBase64((await loadPqbox()).generateKey())
+}
+
+export async function sealSyncKey(vaultKey: VaultKey, syncKey: string): Promise<string> {
+  return toBase64(await encryptJson(vaultKey.key, syncKey, LABELS.syncKey))
+}
+
+/** Undefined when there is none, or when it was sealed under another key: it is then of no use. */
+export async function openSyncKey(vaultKey: VaultKey, sealed: string | undefined): Promise<string | undefined> {
+  if (sealed === undefined) return undefined
+  try {
+    return await decryptJson<string>(vaultKey.key, fromBase64(sealed), LABELS.syncKey)
+  } catch {
+    return undefined
+  }
+}
+
+/** Sealed again under the key that takes the place of `from`; null when there is nothing to keep. */
+export async function moveSyncKey(from: VaultKey, to: VaultKey, sealed: string | undefined): Promise<string | null> {
+  const syncKey = await openSyncKey(from, sealed)
+  return syncKey === undefined ? null : sealSyncKey(to, syncKey)
 }

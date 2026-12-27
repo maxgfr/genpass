@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import '../../styles/vault.css'
+import { sync } from '../../lib/sync-switch'
 import { useToasts } from '../../state/useToasts'
 import { useVault } from '../../state/VaultProvider'
 import { Button } from '../ui/Button'
@@ -31,6 +32,11 @@ function CopyButton({ label, pick }: { label: string; pick: () => Promise<void> 
   )
 }
 
+/** The sync cannot tell what another copy lacks from what was deleted: it starts again, and joins both. */
+function StorageNote() {
+  return sync.isSetUp() && ' Your own storage is then disconnected here: connect it again with its setup code.'
+}
+
 /** The copy that was not picked is one press away, never deleted. */
 function OtherCopy() {
   const { hasOtherCopy, switchCopy } = useVault()
@@ -40,6 +46,7 @@ function OtherCopy() {
       <p className="vault__locked-hint">
         Another copy of the vault is kept on this device. Switching keeps this one too; the download
         holds them all.
+        <StorageNote />
       </p>
       <div className="vault__actions">
         <CopyButton label="Switch to the other copy" pick={switchCopy} />
@@ -61,6 +68,7 @@ export function VaultView({ onShare }: VaultViewProps = {}) {
           its two storage places for a while. Both are kept, and genpass cannot tell which one is
           the latest. Open one with its master password; if a password is missing, lock the vault
           and switch to the other copy.
+          <StorageNote />
         </InlineWarning>
         <div className="vault__actions">
           <CopyButton label="Use the first copy" pick={() => vault.settleCopies('indexedDb')} />

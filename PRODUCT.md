@@ -14,11 +14,11 @@ Privacy-conscious individuals who need a strong password — or a document marke
 
 ## Product Purpose
 
-genpass generates cryptographically strong passwords and passphrases and optionally stores them in a vault encrypted with a master password — entirely on the user's device. It also watermarks PDFs and images in the browser, for the same reason: a document you want marked "CONFIDENTIAL" is exactly the kind of document you should not be uploading to a free web tool. There is no backend, no account, no telemetry, no network call. Success means: a user can generate, copy, save, lock, and later retrieve a password — and watermark a document — with the network cable unplugged, and nothing readable ever touches disk.
+genpass generates cryptographically strong passwords and passphrases and optionally stores them in a vault encrypted with a master password — entirely on the user's device. It also watermarks PDFs and images in the browser, for the same reason: a document you want marked "CONFIDENTIAL" is exactly the kind of document you should not be uploading to a free web tool. There is no backend, no account, no telemetry, and no network call unless the user sets up a storage of their own for the vault, which is then encrypted first. Success means: a user can generate, copy, save, lock, and later retrieve a password — and watermark a document — with the network cable unplugged, and nothing readable ever touches disk.
 
 ## Positioning
 
-A password generator and vault that never talks to a server — everything happens, and stays, on your device.
+A password generator and vault with no server behind it — everything happens on your device, and nothing leaves it unless you set up your own storage.
 
 ## Brand Personality
 

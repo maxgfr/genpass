@@ -1,13 +1,14 @@
 # genpass
 
-**Offline password generator and encrypted vault — everything happens, and stays, on your device.**
+**Offline password generator and encrypted vault — everything happens on your device, and nothing leaves it unless you set up a storage of your own.**
 
 Live app: **https://genpass.maxgfr.fr/**
 
 genpass generates cryptographically strong passwords and passphrases, optionally stores them in a
 vault encrypted with a master password, and can share a secret through an encrypted link or a QR
-code. There is no backend, no account, no telemetry, and no network call: the app is a static page
-that works fully offline once loaded (installable as a PWA).
+code. There is no backend, no account and no telemetry: the app is a static page that works fully
+offline once loaded (installable as a PWA). It calls the network for one thing only, the sync of
+the vault with a storage of your own, once you set it up.
 
 [![Demo: a password then a six-word passphrase are generated, saved in the encrypted vault and shared with an encrypted link that another person opens](docs/demo.webp)](https://genpass.maxgfr.fr/)
 
@@ -31,6 +32,10 @@ that works fully offline once loaded (installable as a PWA).
   Auto-locks after inactivity. Encrypted
   export/import for backups and moving browsers. Master password can be changed (full re-encrypt
   under a fresh salt).
+- **Your own storage (optional)** — Settings can also keep the vault on a storage of yours (GitHub,
+  GitLab, Codeberg, S3, WebDAV, or a folder of yours, synced by Google Drive or iCloud for example),
+  encrypted first by [localkeep](https://github.com/maxgfr/localkeep), and bring it to your other
+  devices with a setup code. Off until you set it up: nothing of it runs before that.
 - **Share a secret** — the secret, sealed with XChaCha20-Poly1305 via pqbox, travels inside the
   link's `#fragment` (never sent to any server). The key is either a random 256-bit key in the
   link itself or derived with Argon2id from a passphrase communicated over a separate channel, with
@@ -65,6 +70,16 @@ that works fully offline once loaded (installable as a PWA).
   shuffle (no positional bias). Keys, salts and nonces come from pqbox.
 - **No recovery, by design.** There is no server, no reset email, no backdoor. A forgotten master
   password means the vault is gone. Export a backup.
+- **Your own storage:** what is sent is the entries of the vault, encrypted end to end by localkeep
+  under a random key. The setup code holds that key and the access to the storage: whoever has it
+  reads the passwords. Neither the master password, nor any key made from it, nor the settings are
+  sent, and each device has a master password of its own; changing it sends nothing. What two
+  devices add and delete is joined, entry by entry; when both changed the same one, the last change
+  shows and the other can be put back from the panel. Importing a vault file replaces the copy too,
+  then the vault of your other devices, which keep what they added since the last sync. All that
+  localkeep stores on the device (the token of the storage, its safety copies) is sealed under a key
+  kept beside the vault (`sync-key`), itself encrypted under the vault's, so it syncs only while the
+  vault is unlocked. Erasing the vault forgets the storage first; the copy there stays.
 - **Share links** carry the encrypted secret in the URL fragment. Fragments are not sent to the
   web server, but links persist in browser history and messengers: prefer the passphrase mode and
   a private channel. An optional expiry travels *inside* the encrypted payload — it cannot be
@@ -82,10 +97,11 @@ that works fully offline once loaded (installable as a PWA).
   stored, both are kept and you pick which one to use), the offline caches under `genpass-*` — and
   the vault blob is encrypted, since the other sites there can read it. What was stored at the old
   address stays there until you copy it with [this page](https://genpass.maxgfr.fr/move.html).
-- **Supply chain:** five runtime dependencies beyond React. `pqbox` (MIT) for every cryptographic
+- **Supply chain:** six runtime dependencies beyond React. `pqbox` (MIT) for every cryptographic
   operation, loaded by dynamic `import()` the first time the vault or a share link needs it
   (~780 KB with its embedded WebAssembly, precached for offline use), so the generator never runs
-  it. `qrcode` (MIT) for QR module-matrix encoding; `pdf-lib` (MIT), `pdfjs-dist` (Apache-2.0) and
+  it. `localkeep` (MIT), for your own storage, loaded once that is set up or its panel opened (but
+  for a kilobyte that tells which); it encrypts with the same `pqbox`. `qrcode` (MIT) for QR module-matrix encoding; `pdf-lib` (MIT), `pdfjs-dist` (Apache-2.0) and
   `heic-to` (LGPL-3.0) for the Watermark tab only, all three loaded by dynamic `import()` so none
   is in the initial bundle and none is reachable from the generator, the vault, or the share
   flow. ZIP writing and file-type sniffing are ~250 lines in `src/lib/`, not a dependency.
@@ -99,7 +115,9 @@ that works fully offline once loaded (installable as a PWA).
   WebAssembly — pqbox's embedded module — and nothing else: no `eval`, no `new Function`. And
   `worker-src 'self' blob:` (plus `child-src` for Safari < 15.5) for the Watermark tab: `heic-to`
   starts its libheif decoder in a worker built from an inline Blob, and `worker-src 'self'` blocks
-  that outright. Deliberately *not* added: `'unsafe-eval'` — the app imports `heic-to/csp`, the
+  that outright. The page itself reaches no other origin, sync included: that one goes through
+  `localkeep.html`, a hidden frame of this origin with a policy of its own, loaded once a storage is
+  set up (`frame-src 'self'`). Deliberately *not* added: `'unsafe-eval'` — the app imports `heic-to/csp`, the
   build with no `new Function`, and `heic-to` ships an asm.js build of libheif, not WebAssembly.
   `connect-src 'self'` still means nothing inside that worker can call out. `pdfjs-dist` needed no
   further relaxation: its worker is a same-origin asset covered by `worker-src 'self'`, and pdf.js

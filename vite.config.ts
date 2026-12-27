@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path'
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import { VitePWA } from 'vite-plugin-pwa'
+import { localkeepCourier } from 'localkeep/vite'
 
 // CSP is injected at build time only: the dev server needs inline scripts and
 // websockets for HMR, while the deployed app must allow neither.
@@ -28,7 +29,11 @@ const CSP = [
   // is an asm.js build of libheif, not WASM).
   "worker-src 'self' blob:",
   "child-src 'self' blob:",
+  // The vault goes to a storage of the user's own, once set up, from
+  // localkeep.html: a frame of this origin with a policy of its own. This page
+  // still reaches no other host.
   "connect-src 'self'",
+  "frame-src 'self'",
   "base-uri 'none'",
   "form-action 'none'",
   "object-src 'none'",
@@ -72,13 +77,14 @@ export default defineConfig({
   plugins: [
     react(),
     cspPlugin(),
+    localkeepCourier(),
     pdfjsFontsPlugin(),
     VitePWA({
       registerType: 'autoUpdate',
       manifest: {
         name: 'genpass',
         short_name: 'genpass',
-        description: 'Offline password generator and encrypted vault. Everything stays on your device.',
+        description: 'Offline password generator and encrypted vault. Nothing leaves your device unless you set up your own storage.',
         start_url: '/',
         scope: '/',
         display: 'standalone',
@@ -108,6 +114,7 @@ export default defineConfig({
         // move.html brings over the data of the old address, about/ describes the
         // app to visitors and search engines: pages of their own, neither kept by
         // the worker nor answered with the app. og.png is for link previews.
+        // localkeep.html, the page the sync goes through, is kept but is not the app either.
         globIgnores: [
           '**/heic-decoder-*.js',
           '**/pdf-renderer-*.js',
@@ -117,7 +124,7 @@ export default defineConfig({
           'about/**',
           'og.png',
         ],
-        navigateFallbackDenylist: [/^\/(?:about|move\.html|robots\.txt|sitemap\.xml|og\.png)/],
+        navigateFallbackDenylist: [/^\/(?:about|move\.html|localkeep\.html|robots\.txt|sitemap\.xml|og\.png)/],
         // Every maxgfr.github.io app shares the Cache Storage of the old address: names carry the app's.
         runtimeCaching: [
           {

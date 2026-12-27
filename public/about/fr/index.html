@@ -39,11 +39,11 @@ footer{margin-top:3rem;padding-top:1.25rem;padding-bottom:3rem;border-top:1px so
 <header><img src="../../favicon.svg" alt="" width="40" height="40"><a class="name" href="../../">genpass</a><a class="lang" hreflang="en" lang="en" href="../">In English</a></header>
 <main>
 <h1>Un générateur de mots de passe sans serveur derrière</h1>
-<p>genpass crée des mots de passe, des phrases de passe et des codes PIN dans votre navigateur. Si vous voulez les garder, il les range dans un coffre chiffré par un mot de passe maître, sur le même appareil.</p>
+<p>genpass crée des mots de passe, des phrases de passe et des codes PIN dans votre navigateur. Si vous voulez les garder, il les range dans un coffre chiffré par un mot de passe maître, sur le même appareil. Rien n&#x27;en sort, sauf si vous partagez un secret ou configurez votre propre stockage ; tout est alors chiffré avant l&#x27;envoi.</p>
 <p>Il n&#x27;y a pas de compte à créer, et l&#x27;application n&#x27;a aucun serveur qui pourrait recevoir vos mots de passe.</p>
 <p><a class="open" href="../../">Ouvrir genpass</a></p>
 <h2>Pour qui</h2>
-<p>Pour toute personne qui a besoin d&#x27;un bon mot de passe maintenant, sur ordinateur ou sur téléphone, sans le confier à un service en ligne. L&#x27;outil convient à un petit nombre de secrets qu&#x27;on garde sous la main. Il ne remplit pas les formulaires et ne synchronise pas vos appareils : il ne remplacera pas un gestionnaire utilisé sur cinq machines.</p>
+<p>Pour toute personne qui a besoin d&#x27;un bon mot de passe maintenant, sur ordinateur ou sur téléphone, sans le confier à un service en ligne. L&#x27;outil convient à un petit nombre de secrets qu&#x27;on garde sous la main. Il ne remplit pas les formulaires : il ne remplacera pas le gestionnaire de mots de passe de votre navigateur.</p>
 <h2>Comment ça se passe</h2>
 <p>À l&#x27;ouverture de la page, un mot de passe est déjà prêt. Choisissez la longueur, de 8 à 64 caractères, et les types de caractères. Vous pouvez écarter ceux qui se ressemblent, comme 0 et O, ou en créer dix d&#x27;un coup. La jauge affiche la force réelle du tirage, en bits, et indique la vitesse d&#x27;attaque prise comme hypothèse.</p>
 <p>S&#x27;il faut le taper ou le retenir, passez à la phrase de passe : de 3 à 10 mots tirés d&#x27;une liste de 7 776 mots anglais. Pour un service qui n&#x27;accepte que des chiffres, il y a des codes PIN de 4 à 12 chiffres.</p>
@@ -54,14 +54,14 @@ footer{margin-top:3rem;padding-top:1.25rem;padding-bottom:3rem;border-top:1px so
 <h2>Marquer un document</h2>
 <p>L&#x27;onglet Watermark écrit un texte, comme COPIE ou un nom, en travers d&#x27;un PDF ou d&#x27;une photo, sans envoyer le fichier où que ce soit. Cela décourage la réutilisation, mais un filigrane peut toujours être rogné ou effacé.</p>
 <h2>Où sont vos données</h2>
-<p>Le coffre est stocké dans ce navigateur, chiffré avec XChaCha20-Poly1305 et une clé tirée de votre mot de passe maître par Argon2id. Effacer les données du site le supprime. Exportez donc une sauvegarde : le fichier est chiffré lui aussi, et il s&#x27;importe dans un autre navigateur.</p>
+<p>Le coffre est stocké dans ce navigateur, chiffré avec XChaCha20-Poly1305 et une clé tirée de votre mot de passe maître par Argon2id. Effacer les données du site le supprime. Exportez donc une sauvegarde : le fichier est chiffré lui aussi, et il s&#x27;importe dans un autre navigateur. Les réglages peuvent aussi garder le coffre sur un stockage à vous : GitHub, GitLab, Codeberg, S3, WebDAV, ou un dossier synchronisé par Google Drive ou iCloud par exemple.</p>
 <h2>Ce qu&#x27;il faut</h2>
 <p>Un navigateur récent, avec WebAssembly. Après la première visite, l&#x27;application fonctionne sans connexion et peut s&#x27;installer comme une application. Deux fonctions ont besoin du réseau une première fois : l&#x27;ouverture des photos HEIC et l&#x27;aperçu des PDF. L&#x27;interface est en anglais.</p>
 <h2>Questions</h2>
 <h3>J&#x27;ai oublié mon mot de passe maître. Peut-on le réinitialiser ?</h3>
 <p>Non. Personne ne peut ouvrir le coffre sans lui. Vous pouvez effacer le coffre et recommencer, ou restaurer une sauvegarde dont vous connaissez le mot de passe.</p>
 <h3>Comment passer mes mots de passe sur un autre appareil ?</h3>
-<p>Exportez le coffre, copiez le fichier, puis importez-le sur l&#x27;autre appareil avec le même mot de passe maître. Il n&#x27;y a pas de synchronisation automatique.</p>
+<p>Exportez le coffre, copiez le fichier, puis importez-le sur l&#x27;autre appareil avec le même mot de passe maître. Ou configurez votre propre stockage dans les réglages : son code de configuration apporte le coffre à vos autres appareils, qui restent ensuite synchronisés.</p>
 <h3>Le chiffrement a-t-il été audité ?</h3>
 <p>Pas par un organisme indépendant. Il vient de pqbox, une bibliothèque libre. Le code de genpass est public lui aussi, sous licence MIT.</p>
 <h3>Les réglages sont-ils chiffrés ?</h3>

@@ -14,6 +14,8 @@ const STORE = 'kv'
 const RECORD = 'vault'
 /** Copies of the vault that were not the one picked: string[], as stored. */
 const SET_ASIDE = 'vault-set-aside'
+/** The key of what localkeep stores here (sync.ts), sealed under the key of the vault. */
+const SYNC_KEY = 'sync-key'
 
 export class StorageError extends Error {
   constructor(message: string) {
@@ -28,6 +30,12 @@ export class VaultConflictError extends Error {
     super('Two different copies of the vault are stored.')
     this.name = 'VaultConflictError'
   }
+}
+
+/** One tab at a time between reading the stored vault and writing it back. */
+export function exclusive<T>(run: () => Promise<T>): Promise<T> {
+  const locks = globalThis.navigator?.locks
+  return locks ? (locks.request('genpass-vault', run) as Promise<T>) : run()
 }
 
 /** Injectable for tests; defaults to the browser's IndexedDB and localStorage. */
@@ -159,7 +167,8 @@ export async function readStoredVaultCopies(backends?: VaultBackends): Promise<S
 }
 
 /** Makes one of two differing copies the vault. The other is set aside in the
- *  same transaction, so both stay stored whatever happens. */
+ *  same transaction, so both stay stored whatever happens. The key of the sync
+ *  goes: what this copy lacks would pass for deleted, on every device. */
 export async function settleVaultCopies(
   use: 'indexedDb' | 'localStorage',
   backends?: VaultBackends,
@@ -176,6 +185,7 @@ export async function settleVaultCopies(
       aside.onsuccess = () => {
         s.put([...(aside.result ?? []), use === 'indexedDb' ? local : main], SET_ASIDE)
         s.put(use === 'indexedDb' ? main : local, RECORD)
+        s.delete(SYNC_KEY)
       }
     }
     return current
@@ -183,7 +193,7 @@ export async function settleVaultCopies(
   storage?.removeItem(VAULT_STORAGE_KEY)
 }
 
-/** Swaps the vault with the oldest copy set aside. */
+/** Swaps the vault with the oldest copy set aside, without the key of the sync: see settleVaultCopies. */
 export async function switchVaultCopy(backends?: VaultBackends): Promise<void> {
   const { idb } = resolve(backends)
   if (!idb) return
@@ -196,6 +206,7 @@ export async function switchVaultCopy(backends?: VaultBackends): Promise<void> {
       current.onsuccess = () => {
         s.put(current.result === undefined ? others : [...others, current.result], SET_ASIDE)
         s.put(next, RECORD)
+        s.delete(SYNC_KEY)
       }
     }
     return aside
@@ -220,14 +231,23 @@ function notSaved(cause: unknown): StorageError {
   return new StorageError(`Could not persist the vault: ${reason(cause)}`)
 }
 
-/** Resolves only when the next load will find this file. */
-export async function saveVaultFile(file: EncryptedVaultFile, backends?: VaultBackends): Promise<void> {
+/** Resolves only when the next load will find this file. `syncKey`, when the
+ *  key of the vault changes: the key of the sync sealed again, null to drop it. */
+export async function saveVaultFile(
+  file: EncryptedVaultFile,
+  backends?: VaultBackends,
+  syncKey?: string | null,
+): Promise<void> {
   const { idb, storage } = resolve(backends)
   const raw = serializeVault(file)
   let refusal: unknown = new Error('storage is blocked')
   if (idb) {
     try {
-      await withStore(idb, 'readwrite', (s) => s.put(raw, RECORD))
+      await withStore(idb, 'readwrite', (s) => {
+        if (syncKey) s.put(syncKey, SYNC_KEY)
+        else if (syncKey === null) s.delete(SYNC_KEY)
+        return s.put(raw, RECORD)
+      })
       return
     } catch (cause) {
       refusal = cause
@@ -247,6 +267,61 @@ export async function saveVaultFile(file: EncryptedVaultFile, backends?: VaultBa
   } catch (cause) {
     throw notSaved(idb ? refusal : cause)
   }
+}
+
+/** What a sync reads and writes, as stored. */
+export interface VaultRecords {
+  vault: string
+  syncKey: string | undefined
+}
+
+/** Null when there is no vault. Never the localStorage copy, nor one of two:
+ *  what a sync does not find passes for deleted. */
+export async function readVaultRecords(backends?: VaultBackends): Promise<VaultRecords | null> {
+  const { idb, storage } = resolve(backends)
+  if (!idb) throw new StorageError('Could not read the vault: IndexedDB is blocked.')
+  let vault: string | undefined
+  let syncKey: string | undefined
+  await withStore(idb, 'readonly', (s) => {
+    const first: IDBRequest<string | undefined> = s.get(RECORD)
+    const second: IDBRequest<string | undefined> = s.get(SYNC_KEY)
+    first.onsuccess = () => (vault = first.result)
+    second.onsuccess = () => (syncKey = second.result)
+    return second
+  })
+  const local = readLocal(storage)
+  if (local !== null && local !== vault) throw new VaultConflictError()
+  return vault === undefined ? null : { vault, syncKey }
+}
+
+/** False, with nothing written, when the stored records are no longer `before`. */
+export async function replaceVaultRecords(
+  before: VaultRecords,
+  next: VaultRecords,
+  backends?: VaultBackends,
+): Promise<boolean> {
+  const { idb } = resolve(backends)
+  if (!idb) throw new StorageError('Could not persist the vault: IndexedDB is blocked.')
+  let written = false
+  await withStore(idb, 'readwrite', (s) => {
+    const vault: IDBRequest<string | undefined> = s.get(RECORD)
+    const syncKey: IDBRequest<string | undefined> = s.get(SYNC_KEY)
+    syncKey.onsuccess = () => {
+      if (vault.result !== before.vault || syncKey.result !== before.syncKey) return
+      written = true
+      s.put(next.vault, RECORD)
+      if (next.syncKey !== undefined) s.put(next.syncKey, SYNC_KEY)
+    }
+    return syncKey
+  })
+  return written
+}
+
+/** The sealed key of the sync; undefined when there is none, or none that can be read. */
+export async function readSyncKey(backends?: VaultBackends): Promise<string | undefined> {
+  const { idb } = resolve(backends)
+  if (!idb) return undefined
+  return withStore<string | undefined>(idb, 'readonly', (s) => s.get(SYNC_KEY)).catch(() => undefined)
 }
 
 /** Deletes the stored vault (every IndexedDB record and any localStorage copy). Throws if any may remain. */

@@ -1,4 +1,5 @@
 import { useRef, useState, type FormEvent } from 'react'
+import { sync } from '../../lib/sync-switch'
 import { downloadBlob } from '../../lib/download'
 import { vaultBackupFilename } from '../../lib/vaultBackup'
 import { VaultDecryptError } from '../../lib/vaultCrypto'
@@ -145,6 +146,7 @@ export function VaultToolbarExtras() {
                 ? ` — your ${entryCount} existing ${entryCount === 1 ? 'entry' : 'entries'} will be deleted.`
                 : '.'}{' '}
             The imported file's master password becomes your master password.
+            {sync.isSetUp() && ' The copy on your own storage is replaced too, and then on your other devices.'}
           </InlineWarning>
           <div>
             <StoredVaultDownload label="Download a backup first" />

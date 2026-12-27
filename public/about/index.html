@@ -39,11 +39,11 @@ footer{margin-top:3rem;padding-top:1.25rem;padding-bottom:3rem;border-top:1px so
 <header><img src="../favicon.svg" alt="" width="40" height="40"><a class="name" href="../">genpass</a><a class="lang" hreflang="fr" lang="fr" href="fr/">En français</a></header>
 <main>
 <h1>A password generator with no server behind it</h1>
-<p>genpass makes passwords, passphrases and PIN codes in your browser. If you want to keep them, it stores them in a vault encrypted with a master password, on the same device.</p>
+<p>genpass makes passwords, passphrases and PIN codes in your browser. If you want to keep them, it stores them in a vault encrypted with a master password, on the same device. Nothing leaves it unless you share a secret or set up a storage of your own; it is then encrypted first.</p>
 <p>There is no account to create, and the app has no server that could receive your passwords.</p>
 <p><a class="open" href="../">Open genpass</a></p>
 <h2>Who it is for</h2>
-<p>Anyone who needs a good password now, on a computer or a phone, and does not want to hand it to an online service. It suits a small set of secrets kept close at hand. It does not fill in forms for you and does not sync between devices, so it will not replace a password manager you use on five machines.</p>
+<p>Anyone who needs a good password now, on a computer or a phone, and does not want to hand it to an online service. It suits a small set of secrets kept close at hand. It does not fill in forms for you, so it will not replace the password manager of your browser.</p>
 <h2>How it goes</h2>
 <p>Open the page and a password is there. Choose the length, from 8 to 64 characters, and the kinds of characters. You can leave out look-alikes such as 0 and O, or make ten at a time. The meter shows the real strength of the draw, in bits, and says how fast an attacker is assumed to guess.</p>
 <p>If you have to type or remember it, switch to a passphrase: 3 to 10 words drawn from a list of 7,776 English words. For a service that takes digits only, there are PIN codes of 4 to 12 digits.</p>
@@ -54,14 +54,14 @@ footer{margin-top:3rem;padding-top:1.25rem;padding-bottom:3rem;border-top:1px so
 <h2>Marking a document</h2>
 <p>The Watermark tab writes a text such as COPY or a name across a PDF or a photo, without uploading the file. It discourages reuse. It can still be cropped or edited out.</p>
 <h2>Where your data is</h2>
-<p>The vault is stored in this browser, encrypted with XChaCha20-Poly1305 under a key derived from your master password with Argon2id. Clearing the site&#x27;s data deletes it, so export a backup: the file is encrypted too, and it can be imported in another browser.</p>
+<p>The vault is stored in this browser, encrypted with XChaCha20-Poly1305 under a key derived from your master password with Argon2id. Clearing the site&#x27;s data deletes it, so export a backup: the file is encrypted too, and it can be imported in another browser. Settings can also keep the vault on a storage of yours: GitHub, GitLab, Codeberg, S3, WebDAV, or a folder synced by Google Drive or iCloud for example.</p>
 <h2>What it needs</h2>
 <p>A recent browser with WebAssembly. After the first visit the app works without a connection, and it can be installed like an app. Two parts need the network once before they work offline: opening HEIC photos and showing the preview of a PDF.</p>
 <h2>Questions</h2>
 <h3>I forgot my master password. Can it be reset?</h3>
 <p>No. Nobody can open the vault without it. You can erase the vault and start again, or restore a backup whose password you remember.</p>
 <h3>How do I move my passwords to another device?</h3>
-<p>Export the vault, copy the file, and import it on the other device with the same master password. There is no automatic sync.</p>
+<p>Export the vault, copy the file, and import it on the other device with the same master password. Or set up your own storage in Settings: its setup code brings the vault to your other devices, which then stay in sync.</p>
 <h3>Has the encryption been audited?</h3>
 <p>Not independently. It comes from pqbox, an open source library. The code of genpass is public as well, under the MIT licence.</p>
 <h3>Are the settings encrypted?</h3>

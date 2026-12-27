@@ -9,9 +9,22 @@ Offline password generator and encrypted vault (React + Vite, deployed to GitHub
 
 All of it goes through [pqbox](https://github.com/maxgfr/pqbox) (`src/lib/vaultCrypto.ts`,
 `src/lib/share.ts`): Argon2id for keys from passwords, XChaCha20-Poly1305 for the vault and share
-links, pqbox keys and salts. No `crypto.subtle`, no hand-written primitive; `crypto.getRandomValues`
+links, pqbox keys and salts. No `crypto.subtle` (but for the import, in `sync.ts`, of the key that
+localkeep takes as a `CryptoKey`), no hand-written primitive; `crypto.getRandomValues`
 only in `src/lib/random.ts` (unbiased password generation). pqbox is WebAssembly: it stays behind a
 dynamic `import()`, and the CSP keeps `'wasm-unsafe-eval'`.
+
+## The user's own storage (`src/lib/sync.ts`)
+
+- [localkeep](https://github.com/maxgfr/localkeep) syncs the opened entries, one record each.
+  `sync-switch.ts` is all that loads at start: `sync.ts` and localkeep come once sync is set up or its
+  panel opened. `sync.changed()` follows each save; a sync writes under the same Web Lock as the app.
+- It runs only while the vault is open (`holdKey`, called by `VaultProvider`). What localkeep stores
+  here is sealed under a key kept in the `sync-key` record of `genpass-vault`, sealed under the
+  vault's key and again when that one changes. A key that does not open means: forget, start again.
+- What `read` does not find is deleted on every device: it rejects on a locked, erased, replaced or
+  doubled vault. `settleVaultCopies` and `switchVaultCopy` drop `sync-key` for that reason.
+- `connect-src` stays `'self'`: the requests leave from `localkeep.html`, in a frame.
 
 ## Verifying a change
 

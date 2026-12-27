@@ -63,6 +63,10 @@ export function CreateVaultForm({ onCreated }: CreateVaultFormProps) {
         <p className="vault__locked-hint">
           Saved passwords are encrypted with a master password that never leaves this device.
         </p>
+        <p className="vault__locked-hint">
+          Already have a vault on a storage of yours? Create one here, with any master password, then connect the
+          storage in Settings: your passwords come back.
+        </p>
       </div>
       <PasswordInput
         label="Master password"

@@ -9,7 +9,8 @@ import {
   useState,
   type ReactNode,
 } from 'react'
-import { newVaultKey, openVault, openWithKey, sealWithKey, type VaultKey } from '../lib/vaultCrypto'
+import { closeSync, holdKey, onSynced, sync } from '../lib/sync-switch'
+import { moveSyncKey, newVaultKey, openVault, openWithKey, sealWithKey, type VaultKey } from '../lib/vaultCrypto'
 import {
   VaultFormatError,
   VaultVersionError,
@@ -23,8 +24,10 @@ import {
   StorageError,
   VaultConflictError,
   clearVault,
+  exclusive,
   loadVaultFile,
   readStoredVaultCopies,
+  readSyncKey,
   saveVaultFile,
   settleVaultCopies,
   switchVaultCopy,
@@ -62,12 +65,6 @@ export class VaultOutdatedError extends Error {
     super('Another tab saved to this vault: nothing was imported.')
     this.name = 'VaultOutdatedError'
   }
-}
-
-/** One tab at a time between reading the stored vault and writing it back. */
-function exclusive<T>(run: () => Promise<T>): Promise<T> {
-  const locks = globalThis.navigator?.locks
-  return locks ? (locks.request('genpass-vault', run) as Promise<T>) : run()
 }
 
 interface OpenedVault {
@@ -145,7 +142,8 @@ export interface VaultApi {
    *  false when that could not be read, and it is the vault as this tab has it. */
   exportBlob: () => Promise<{ json: string; current: boolean } | null>
   importReplace: (json: string, password: string) => Promise<void>
-  /** Destructive reset: deletes the stored vault and every entry in it.
+  /** Destructive reset: deletes the stored vault and every entry in it, and
+   *  forgets the storage it is synced with (the copy there stays).
    *  The only way out of a forgotten master password or a damaged blob. */
   eraseVault: () => Promise<void>
 }
@@ -165,6 +163,7 @@ export function VaultProvider({ children }: VaultProviderProps) {
   const setKey = useCallback((next: VaultKey | null) => {
     if (keyRef.current && keyRef.current !== next) keyRef.current.key.fill(0)
     keyRef.current = next
+    holdKey(next)
   }, [])
   // Serialize saves so two rapid mutations cannot interleave writes.
   const saveChain = useRef<Promise<unknown>>(Promise.resolve())
@@ -277,6 +276,7 @@ export function VaultProvider({ children }: VaultProviderProps) {
         .finally(() => own.key.fill(0))
       saveChain.current = task.catch(() => {})
       const { file, entries } = await task
+      sync.changed()
       // Locked meanwhile: the save is stored, and the next unlock reads it.
       if (keyRef.current === held) dispatch({ type: 'SAVED', file, entries })
     },
@@ -311,11 +311,12 @@ export function VaultProvider({ children }: VaultProviderProps) {
         const stored = await loadVaultFile()
         if (!stored) throw new VaultErasedError()
         const check = await openVault(stored, current)
-        check.key.key.fill(0)
         const { entries } = check.payload
         const key = await newVaultKey(next)
         const file = await sealWithKey(key, { entries })
-        await saveVaultFile(file)
+        const syncKey = await moveSyncKey(check.key, key, await readSyncKey())
+        check.key.key.fill(0)
+        await saveVaultFile(file, undefined, syncKey)
         return { key, file, entries }
       })
       if (keyRef.current === null) {
@@ -332,9 +333,20 @@ export function VaultProvider({ children }: VaultProviderProps) {
     const held = keyRef.current
     if (state.status !== 'unlocked' || !held) return
     const own: VaultKey = { key: held.key.slice(), salt: held.salt }
-    const latest = await latestVault(own, state).finally(() => own.key.fill(0))
+    // In turn with the saves: what was read before one must not be shown after it.
+    const task = saveChain.current.then(() => latestVault(own, state)).finally(() => own.key.fill(0))
+    saveChain.current = task.catch(() => {})
+    const latest = await task
     if (latest.file !== state.file && keyRef.current === held) dispatch({ type: 'SAVED', ...latest })
   }, [state])
+
+  // A sync wrote in the stored vault: what is typed in a form stays there.
+  const latestRefresh = useRef(refresh)
+  useEffect(() => {
+    latestRefresh.current = refresh
+  }, [refresh])
+  // Another vault, or none, is stored since: the next save says so.
+  useEffect(() => onSynced(() => void latestRefresh.current().catch(() => {})), [])
 
   const exportBlob = useCallback(async () => {
     if (state.status !== 'locked' && state.status !== 'unlocked') return null
@@ -346,7 +358,9 @@ export function VaultProvider({ children }: VaultProviderProps) {
     const file = parseVaultFile(json)
     const { key, payload } = await openVault(file, password)
     assertVaultPayload(payload) // before anything is replaced
-    await exclusive(async () => {
+    const held = keyRef.current
+    const own = held && { key: held.key.slice(), salt: held.salt }
+    const synced = await exclusive(async () => {
       const stored = await loadVaultFile().catch((err: unknown) => {
         // The other copy is not the vault this replaces.
         if (err instanceof VaultConflictError) throw err
@@ -356,17 +370,24 @@ export function VaultProvider({ children }: VaultProviderProps) {
       if (stored && known && stored.salt === known.salt && stored.ciphertext !== known.ciphertext) {
         throw new VaultOutdatedError()
       }
-      await saveVaultFile(file)
-    })
+      // Of a vault that is not open here, it is of no use any more.
+      const syncKey = own && (await moveSyncKey(own, key, await readSyncKey()))
+      await saveVaultFile(file, undefined, syncKey)
+      return syncKey !== null
+    }).finally(() => own?.key.fill(0))
+    if (!synced) closeSync().catch(() => {})
     if (state.status === 'unlocked' && keyRef.current === null) {
       key.key.fill(0) // locked meanwhile: the imported file's password opens it
       return
     }
     setKey(key)
     dispatch({ type: 'REPLACED', file, entries: payload.entries })
+    sync.changed()
   }, [state, setKey])
 
   const eraseVault = useCallback(async () => {
+    // First: what it keeps here holds passwords too. When it cannot be erased, nothing is.
+    if (globalThis.indexedDB) await sync.forget()
     // Not between another tab's reading and writing: it would write it all back.
     await exclusive(() => clearVault())
     setKey(null)

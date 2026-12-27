@@ -51,22 +51,25 @@ export class VaultVersionError extends VaultFormatError {
 
 const OPTIONAL_FIELDS = ['site', 'username', 'notes'] as const
 
+/** Every field of an entry is there, as genpass writes them. */
+export function isVaultEntry(item: unknown): item is VaultEntry {
+  const entry = (item ?? {}) as Record<string, unknown>
+  return (
+    typeof entry.id === 'string' &&
+    typeof entry.label === 'string' &&
+    typeof entry.password === 'string' &&
+    typeof entry.createdAt === 'number' &&
+    typeof entry.updatedAt === 'number' &&
+    OPTIONAL_FIELDS.every((field) => entry[field] === undefined || typeof entry[field] === 'string')
+  )
+}
+
 /** What came out of a vault file is a whole vault, every entry as genpass
  *  writes them: checked before it replaces the one in use. */
 export function assertVaultPayload(data: unknown): asserts data is VaultPayload {
   const entries = (data as Partial<VaultPayload> | null)?.entries as unknown
   if (!Array.isArray(entries)) throw new VaultFormatError('The vault holds no list of entries.')
-  for (const item of entries as unknown[]) {
-    const entry = (item ?? {}) as Record<string, unknown>
-    const whole =
-      typeof entry.id === 'string' &&
-      typeof entry.label === 'string' &&
-      typeof entry.password === 'string' &&
-      typeof entry.createdAt === 'number' &&
-      typeof entry.updatedAt === 'number' &&
-      OPTIONAL_FIELDS.every((field) => entry[field] === undefined || typeof entry[field] === 'string')
-    if (!whole) throw new VaultFormatError('An entry of the vault is incomplete.')
-  }
+  if (!entries.every(isVaultEntry)) throw new VaultFormatError('An entry of the vault is incomplete.')
 }
 
 const CHUNK = 0x8000

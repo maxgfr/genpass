@@ -27,7 +27,7 @@ export function AppShell({ tab, onTabChange, headerAction, children }: AppShellP
             <KeyholeIcon size={22} />
             genpass
           </h1>
-          <p className="app__tagline">Passwords generated and stored on your device only.</p>
+          <p className="app__tagline">Passwords generated and stored on your device.</p>
         </div>
         {headerAction}
       </header>
@@ -63,7 +63,7 @@ export function AppShell({ tab, onTabChange, headerAction, children }: AppShellP
       <footer className="app__footer">
         <p>
           <strong>100% offline · Open source.</strong> No server, no tracking, no analytics —
-          everything runs and stays on your device.
+          everything runs on your device, and nothing leaves it unless you set up your own storage.
         </p>
         {/* in a new tab: leaving the page would lock an open vault */}
         <a className="app__footer-link" href="about/" target="_blank" rel="noopener">
